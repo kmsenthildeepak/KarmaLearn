@@ -1,0 +1,233 @@
+package com.karmalearn.controller;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.karmalearn.client.KarmaLearnAiClient;
+import com.karmalearn.dto.competency.CompetencyUpdateResponse;
+import com.karmalearn.dto.quiz.*;
+import com.karmalearn.entity.QuizSession;
+import com.karmalearn.repository.QuizSessionRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.List;
+import java.util.Map;
+
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest
+@AutoConfigureMockMvc
+class QuizControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @Autowired
+    private QuizSessionRepository quizSessionRepository;
+
+    @MockitoBean
+    private KarmaLearnAiClient aiClient;
+
+    @Test
+    void testGenerateQuizSuccess() throws Exception {
+        QuizMCQDto q1 = QuizMCQDto.builder()
+                .questionId("QUIZ-001-Q01")
+                .question("Which chart type is best for displaying proportions?")
+                .options(List.of("Pie Chart", "Line Chart", "Histogram", "Scatter Plot"))
+                .correctOption(0)
+                .competency("Data Visualization")
+                .topic("Charts")
+                .difficulty("easy")
+                .explanation("Pie charts show proportions")
+                .sourceChunkIds(List.of("CHUNK-01"))
+                .pageOrSlide(2)
+                .build();
+
+        QuizGenerateResponse mockResponse = QuizGenerateResponse.builder()
+                .quizId("QUIZ-TEST-001")
+                .documentId("DOC-001")
+                .competency("Data Visualization")
+                .topic("Charts")
+                .totalQuestions(1)
+                .questions(List.of(q1))
+                .build();
+
+        when(aiClient.generateQuiz(any())).thenReturn(mockResponse);
+
+        QuizGenerateAppRequest request = QuizGenerateAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-001")
+                .topic("Charts")
+                .competency("Data Visualization")
+                .difficulty("easy")
+                .questionCount(1)
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/generate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quiz_id").value("QUIZ-TEST-001"))
+                .andExpect(jsonPath("$.total_questions").value(1));
+    }
+
+    @Test
+    void testGenerateQuizWithExcludedQuestionsForwardsToAiClient() throws Exception {
+        QuizMCQDto q2 = QuizMCQDto.builder()
+                .questionId("QUIZ-002-Q01")
+                .question("What is a histogram best used to display?")
+                .options(List.of("Proportions", "Frequency distribution of a continuous variable", "Ranks", "Totals"))
+                .correctOption(1)
+                .competency("Data Visualization")
+                .topic("Histograms")
+                .difficulty("medium")
+                .explanation("Histograms show continuous frequency distributions")
+                .sourceChunkIds(List.of("CHUNK-02"))
+                .pageOrSlide(3)
+                .build();
+
+        QuizGenerateResponse mockResponse = QuizGenerateResponse.builder()
+                .quizId("QUIZ-REGEN-002")
+                .documentId("DOC-001")
+                .competency("Data Visualization")
+                .topic("Histograms")
+                .totalQuestions(1)
+                .questions(List.of(q2))
+                .build();
+
+        org.mockito.ArgumentCaptor<QuizGenerateAiRequest> captor = org.mockito.ArgumentCaptor.forClass(QuizGenerateAiRequest.class);
+        when(aiClient.generateQuiz(captor.capture())).thenReturn(mockResponse);
+
+        List<String> excluded = List.of("Which chart type is best for displaying proportions?");
+        QuizGenerateAppRequest request = QuizGenerateAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-001")
+                .topic("Histograms")
+                .competency("Data Visualization")
+                .difficulty("medium")
+                .questionCount(1)
+                .excludedQuestions(excluded)
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/generate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quiz_id").value("QUIZ-REGEN-002"));
+
+        QuizGenerateAiRequest captured = captor.getValue();
+        org.junit.jupiter.api.Assertions.assertEquals("LEARNER-ARUN-001", captured.getLearnerId());
+        org.junit.jupiter.api.Assertions.assertEquals(excluded, captured.getExcludedQuestions());
+    }
+
+    @Test
+    void testEvaluateQuizSuccess() throws Exception {
+        QuizSession session = QuizSession.builder()
+                .quizId("QUIZ-EVAL-001")
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-001")
+                .topic("Charts")
+                .competency("Data Visualization")
+                .difficulty("easy")
+                .totalQuestions(1)
+                .status("GENERATED")
+                .build();
+        quizSessionRepository.save(session);
+
+        AIFeedbackDto feedback = AIFeedbackDto.builder()
+                .strengths(List.of("Understands chart types"))
+                .weaknesses(List.of())
+                .topicsNeedingPractice(List.of())
+                .suggestedNextStep("Proceed to multivariate visualization")
+                .summary("Excellent performance")
+                .build();
+
+        CompetencyUpdateResponse mockCompUpdate = CompetencyUpdateResponse.builder()
+                .competency("Data Visualization")
+                .previousScore(45.0)
+                .learningGain(22.0)
+                .newScore(67.0)
+                .modelName("mock_evidence_based")
+                .explanation("Gained 22.0 points")
+                .build();
+
+        QuizEvaluateResponse mockResponse = QuizEvaluateResponse.builder()
+                .quizId("QUIZ-EVAL-001")
+                .totalQuestions(1)
+                .correctCount(1)
+                .incorrectCount(0)
+                .score(1.0)
+                .accuracyPercent(100.0)
+                .competencyScores(Map.of("Data Visualization", 100.0))
+                .competencyUpdate(mockCompUpdate)
+                .feedback(feedback)
+                .build();
+
+        when(aiClient.evaluateQuiz(any())).thenReturn(mockResponse);
+
+        QuizEvaluateAppRequest request = QuizEvaluateAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .answers(Map.of("QUIZ-001-Q01", 0))
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/QUIZ-EVAL-001/evaluate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quiz_id").value("QUIZ-EVAL-001"))
+                .andExpect(jsonPath("$.accuracy_percent").value(100.0))
+                .andExpect(jsonPath("$.feedback.summary").value("Excellent performance"))
+                .andExpect(jsonPath("$.competency_update.learning_gain").value(22.0))
+                .andExpect(jsonPath("$.competency_update.new_score").value(67.0));
+    }
+
+    @Test
+    void testEvaluateQuizNotFound() throws Exception {
+        QuizEvaluateAppRequest request = QuizEvaluateAppRequest.builder()
+                .answers(Map.of("Q1", 0))
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/NONEXISTENT-QUIZ/evaluate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+
+    @Test
+    void testGetQuizSessionSuccess() throws Exception {
+        QuizSession session = QuizSession.builder()
+                .quizId("QUIZ-GET-001")
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-001")
+                .topic("Charts")
+                .competency("Data Visualization")
+                .status("GENERATED")
+                .totalQuestions(5)
+                .build();
+        quizSessionRepository.save(session);
+
+        mockMvc.perform(get("/api/quizzes/QUIZ-GET-001"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.quizId").value("QUIZ-GET-001"))
+                .andExpect(jsonPath("$.status").value("GENERATED"));
+    }
+
+    @Test
+    void testGetQuizSessionNotFound() throws Exception {
+        mockMvc.perform(get("/api/quizzes/QUIZ-UNKNOWN"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+    }
+}

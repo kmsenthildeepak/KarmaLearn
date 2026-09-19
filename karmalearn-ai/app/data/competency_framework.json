@@ -1,0 +1,207 @@
+{
+  "framework_name": "MoSPI Official Statistics Competency Framework",
+  "version": "1.0-prototype",
+  "note": "Prototype ontology representing India's Official Statistical System capacity building domains under SIH26101.",
+  "domains": {
+    "Statistical Competencies": {
+      "description": "Core methodological and domain expertise required for official statistical collection, processing, and national accounts.",
+      "competencies": [
+        {
+          "name": "Statistical Analysis",
+          "description": "Exploratory and inferential analysis of official statistical data.",
+          "subcompetencies": ["Descriptive Statistics", "Hypothesis Testing", "Correlation and Regression", "Time Series Analysis"]
+        },
+        {
+          "name": "Survey Design",
+          "description": "Formulation of survey instruments, questionnaires, and collection methodologies.",
+          "subcompetencies": ["Questionnaire Design", "Pilot Testing", "Field Operations Planning", "Response Rate Optimization"]
+        },
+        {
+          "name": "Sampling",
+          "description": "Probabilistic sampling designs, stratification, and sample size estimation.",
+          "subcompetencies": ["Simple Random Sampling", "Stratified Sampling", "Cluster Sampling", "Multi-stage Sampling", "Sample Weighting"]
+        },
+        {
+          "name": "National Accounts",
+          "description": "System of National Accounts (SNA), GDP compilation, and macroeconomic indicators.",
+          "subcompetencies": ["Gross Value Added (GVA)", "Supply and Use Tables", "Quarterly GDP Estimation", "Deflator Derivation"]
+        },
+        {
+          "name": "Price Statistics",
+          "description": "Consumer Price Index (CPI), Wholesale Price Index (WPI), and inflation dynamics.",
+          "subcompetencies": ["Index Number Theory", "Item Basket Selection", "Base Year Revision", "Price Quotation Validation"]
+        },
+        {
+          "name": "Labour Statistics",
+          "description": "Periodic Labour Force Survey (PLFS) methodologies and employment indicators.",
+          "subcompetencies": ["Worker Population Ratio", "LFPR Compilation", "Unemployment Rate Metrics", "Usual and Current Weekly Status"]
+        },
+        {
+          "name": "Agricultural Statistics",
+          "description": "Crop production estimates, yield forecasting, and agricultural census data.",
+          "subcompetencies": ["Area Enumeration", "Crop Cutting Experiments", "Remote Sensing Crop Estimation"]
+        },
+        {
+          "name": "Industrial Statistics",
+          "description": "Annual Survey of Industries (ASI) and Index of Industrial Production (IIP).",
+          "subcompetencies": ["ASI Frame Maintenance", "Factory Sector Accounting", "IIP Item Weighting"]
+        },
+        {
+          "name": "SDG Indicators",
+          "description": "National Indicator Framework (NIF) for monitoring Sustainable Development Goals.",
+          "subcompetencies": ["NIF Alignment", "Metadata Documentation", "Inter-agency Data Harmonization"]
+        },
+        {
+          "name": "Metadata Standards",
+          "description": "Statistical data and metadata exchange (SDMX) and cataloging standards.",
+          "subcompetencies": ["SDMX Implementation", "Data Dictionaries", "Microdata Dissemination Standards"]
+        },
+        {
+          "name": "Data Quality Frameworks",
+          "description": "Generic Statistical Business Process Model (GSBPM) and data quality assurance.",
+          "subcompetencies": ["GSBPM Lifecycle", "Accuracy Assessment", "Timeliness Benchmarking", "Consistency Checks"]
+        }
+      ]
+    },
+    "Technical Competencies": {
+      "description": "Data science, programming, database, visualization, and computational technologies.",
+      "competencies": [
+        {
+          "name": "Python",
+          "description": "Python programming for data analytics, statistical computing, and automation.",
+          "subcompetencies": ["Python Basics", "NumPy and Pandas", "Data Cleaning", "Statistical Modeling with SciPy/Statsmodels"]
+        },
+        {
+          "name": "Data Visualization",
+          "description": "Visual analytics, chart selection, and dashboard storytelling for official reports.",
+          "subcompetencies": ["Statistical Charts and Graphs", "Chart Selection", "Dashboard Design", "Data Interpretation", "Interactive Visuals"]
+        },
+        {
+          "name": "Data Management",
+          "description": "Database management, data engineering, quality control, and governance.",
+          "subcompetencies": ["Database Fundamentals", "SQL Querying", "Data Cleaning and ETL", "Data Quality and Governance"]
+        },
+        {
+          "name": "R",
+          "description": "R language for statistical computing, tidyverse, and official statistical packages.",
+          "subcompetencies": ["Tidyverse Operations", "Survey Package in R", "ggplot2 Visualization", "R Markdown Reporting"]
+        },
+        {
+          "name": "SQL",
+          "description": "Relational database querying, aggregation, and performance tuning.",
+          "subcompetencies": ["Relational Queries", "Complex Joins", "Aggregations and Window Functions", "Data Integrity"]
+        },
+        {
+          "name": "Stata",
+          "description": "Econometric analysis and microdata processing in Stata.",
+          "subcompetencies": ["Do-file Scripting", "Regression Analysis", "Panel Data Estimation"]
+        },
+        {
+          "name": "SPSS",
+          "description": "Survey data processing, cross-tabulation, and descriptive statistics.",
+          "subcompetencies": ["Data View Management", "Crosstabs and Frequencies", "Statistical Tests"]
+        },
+        {
+          "name": "SAS",
+          "description": "Large-scale dataset processing and statistical modeling.",
+          "subcompetencies": ["DATA Steps", "PROC SQL", "PROC GLM and Mixed Models"]
+        },
+        {
+          "name": "GIS",
+          "description": "Geospatial analysis, thematic mapping, and spatial statistics.",
+          "subcompetencies": ["QGIS Operations", "Thematic Choropleths", "Spatial Sampling Frame Integration"]
+        },
+        {
+          "name": "AI/ML",
+          "description": "Machine learning, natural language processing, and predictive modeling.",
+          "subcompetencies": ["Supervised Learning", "Unsupervised Clustering", "NLP for Text Extraction", "LLMs and Prompting"]
+        },
+        {
+          "name": "Cloud Computing",
+          "description": "Government cloud infrastructure, storage, and distributed computing.",
+          "subcompetencies": ["MeghRaj Standards", "Object Storage", "Scalable Data Pipelines"]
+        },
+        {
+          "name": "APIs",
+          "description": "RESTful services, open data endpoints, and automated data exchange.",
+          "subcompetencies": ["RESTful API Architecture", "JSON/XML Data Exchange", "API Security and Rate Limiting"]
+        },
+        {
+          "name": "Open Data",
+          "description": "Principles, formats, and licensing of open government data dissemination.",
+          "subcompetencies": ["Data.gov.in Guidelines", "Machine Readable Formats (CSV/JSON)", "Open Government Licensing"]
+        }
+      ]
+    },
+    "Digital Governance": {
+      "description": "Cybersecurity, privacy, compliance, and government digital infrastructure standards.",
+      "competencies": [
+        {
+          "name": "Digital Governance",
+          "description": "E-governance architectures, digital transformation, and citizen services.",
+          "subcompetencies": ["Digital India Framework", "e-Office Management", "Service Delivery Standards"]
+        },
+        {
+          "name": "Cybersecurity",
+          "description": "Information security protocols, CERT-In compliance, and cyber threat mitigation.",
+          "subcompetencies": ["CERT-In Guidelines", "Access Control", "Threat Detection", "Incident Response"]
+        },
+        {
+          "name": "Data Privacy",
+          "description": "Digital Personal Data Protection (DPDP) Act compliance and data protection.",
+          "subcompetencies": ["DPDP Act Principles", "Consent Management", "Data Anonymization", "Breach Notifications"]
+        },
+        {
+          "name": "Digital Signatures",
+          "description": "PKI, e-Sign, and cryptographic verification of government records.",
+          "subcompetencies": ["PKI Infrastructure", "e-Sign Integration", "Document Verification"]
+        },
+        {
+          "name": "Government Cloud",
+          "description": "GI Cloud (MeghRaj) adoption and compliance standards.",
+          "subcompetencies": ["GI Cloud Guidelines", "Security Auditing", "Disaster Recovery"]
+        },
+        {
+          "name": "Digital Public Infrastructure",
+          "description": "India Stack, Aadhaar, DigiLocker, and interoperable government platforms.",
+          "subcompetencies": ["India Stack Architecture", "API-driven Governance", "Consent Frameworks"]
+        }
+      ]
+    },
+    "Behavioural / Managerial": {
+      "description": "Professional leadership, ethics, communication, and administrative excellence.",
+      "competencies": [
+        {
+          "name": "Communication",
+          "description": "Statistical reporting, stakeholder briefings, and clear official writing.",
+          "subcompetencies": ["Report Writing", "Briefing Note Preparation", "Public Presentation", "Stakeholder Consultation"]
+        },
+        {
+          "name": "Leadership",
+          "description": "Team motivation, strategic vision, and capacity building.",
+          "subcompetencies": ["Strategic Direction", "Team Mentoring", "Resource Allocation"]
+        },
+        {
+          "name": "Project Management",
+          "description": "Survey schedules, resource monitoring, and deliverable tracking.",
+          "subcompetencies": ["Milestone Scheduling", "Budget Oversight", "Risk Mitigation"]
+        },
+        {
+          "name": "Ethics",
+          "description": "Civil service conduct rules, statistical integrity, and confidentiality of respondents.",
+          "subcompetencies": ["Statistical Confidentiality", "Conflict of Interest", "Public Trust Integrity"]
+        },
+        {
+          "name": "Decision Making",
+          "description": "Evidence-based administrative and methodological decisions.",
+          "subcompetencies": ["Evidence Synthesis", "Risk Assessment", "Operational Trade-offs"]
+        },
+        {
+          "name": "Change Management",
+          "description": "Navigating digital transitions and modernizing statistical workflows.",
+          "subcompetencies": ["Process Modernization", "Adoption Facilitation", "Training Needs Assessment"]
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "catalog_name": "KarmaLearn Unified Learning Catalog (iGOT Karmayogi & TPAC/NSSTA)",
+  "version": "1.0-prototype",
+  "disclaimer": "PROTOTYPE / DEMO CATALOG: These learning resources are curated demo records representing iGOT Karmayogi and TPAC/NSSTA course metadata for SIH26101 prototype validation and do not claim live API synchronization with production iGOT/TPAC portals.",
+  "resources": [
+    {
+      "id": "IGOT-DV-001",
+      "source": "IGOT",
+      "title": "Introduction to Data Visualization",
+      "description": "Foundational principles of visual communication, human visual perception, and selecting the right chart for statistical variables.",
+      "competencies": ["Data Visualization"],
+      "subcompetencies": ["Statistical Charts and Graphs", "Chart Selection"],
+      "modules": [
+        "Visual Perception and Gestalt Principles",
+        "Bar Charts, Line Charts, and Histograms",
+        "Avoiding Misleading Graphs in Official Reports"
+      ],
+      "duration_hours": 1.5,
+      "level": "Beginner",
+      "prerequisites": [],
+      "role_tags": ["Statistical Officer", "Junior Statistical Officer"],
+      "department_tags": ["Official Statistics", "DIID", "FOD"]
+    },
+    {
+      "id": "TPAC-DV-002",
+      "source": "TPAC",
+      "title": "Statistical Charts and Graphs for MoSPI Publications",
+      "description": "Hands-on NSSTA/TPAC training on generating publication-ready charts following MoSPI graphic and color standards.",
+      "competencies": ["Data Visualization"],
+      "subcompetencies": ["Statistical Charts and Graphs", "Data Interpretation"],
+      "modules": [
+        "MoSPI Style Guide for Charts",
+        "Time Series and Trend Visualizations",
+        "Distributional Plots and Boxplots"
+      ],
+      "duration_hours": 1.5,
+      "level": "Intermediate",
+      "prerequisites": ["IGOT-DV-001"],
+      "role_tags": ["Statistical Officer", "Senior Statistical Officer / Assistant Director"],
+      "department_tags": ["Official Statistics", "DIID"]
+    },
+    {
+      "id": "IGOT-DV-003",
+      "source": "IGOT",
+      "title": "Dashboard Design & Executive Reporting",
+      "description": "Interactive dashboard design, KPI cards, and drill-down visualization for statistical executive decision-making.",
+      "competencies": ["Data Visualization"],
+      "subcompetencies": ["Dashboard Design", "Interactive Visuals"],
+      "modules": [
+        "Information Architecture for Dashboards",
+        "Interactive Filtering and Slicers",
+        "Accessibility and Usability in Public Dashboards"
+      ],
+      "duration_hours": 1.0,
+      "level": "Intermediate",
+      "prerequisites": ["IGOT-DV-001"],
+      "role_tags": ["Statistical Officer"],
+      "department_tags": ["Official Statistics", "DIID"]
+    },
+    {
+      "id": "IGOT-PY-001",
+      "source": "IGOT",
+      "title": "Python Basics for Official Statisticians",
+      "description": "Core syntax, data types, control structures, and functional programming in Python tailored for statistical civil servants.",
+      "competencies": ["Python"],
+      "subcompetencies": ["Python Basics"],
+      "modules": [
+        "Variables, Collections and Loops",
+        "Writing Modular Functions",
+        "Error Handling and File Operations"
+      ],
+      "duration_hours": 2.0,
+      "level": "Beginner",
+      "prerequisites": [],
+      "role_tags": ["Statistical Officer", "Junior Statistical Officer"],
+      "department_tags": ["Official Statistics", "DIID", "FOD"]
+    },
+    {
+      "id": "TPAC-PY-002",
+      "source": "TPAC",
+      "title": "NumPy and Pandas for Survey Data Processing",
+      "description": "Efficient tabular manipulation, indexing, slicing, aggregation, and merging of large survey data matrices using Pandas and NumPy.",
+      "competencies": ["Python"],
+      "subcompetencies": ["NumPy and Pandas", "Data Cleaning"],
+      "modules": [
+        "NumPy Array Operations and Vectorization",
+        "Pandas Series and DataFrame Operations",
+        "Handling Missing Values and Outliers"
+      ],
+      "duration_hours": 2.5,
+      "level": "Intermediate",
+      "prerequisites": ["IGOT-PY-001"],
+      "role_tags": ["Statistical Officer"],
+      "department_tags": ["Official Statistics", "DIID"]
+    },
+    {
+      "id": "TPAC-PY-003",
+      "source": "TPAC",
+      "title": "Data Analysis with Python in Official Statistics",
+      "description": "Practical application of SciPy, Statsmodels, and exploratory statistical data analysis on MoSPI public datasets.",
+      "competencies": ["Python", "Statistical Analysis"],
+      "subcompetencies": ["Statistical Modeling with SciPy/Statsmodels", "Descriptive Statistics"],
+      "modules": [
+        "Exploratory Data Analysis (EDA) Workflows",
+        "Confidence Intervals and Hypothesis Testing in Python",
+        "Automated Tabulation of Survey Results"
+      ],
+      "duration_hours": 1.5,
+      "level": "Intermediate",
+      "prerequisites": ["TPAC-PY-002"],
+      "role_tags": ["Statistical Officer"],
+      "department_tags": ["Official Statistics", "DIID"]
+    },
+    {
+      "id": "IGOT-DM-001",
+      "source": "IGOT",
+      "title": "Database Fundamentals and SQL Basics",
+      "description": "Introduction to relational database principles, schema design, primary keys, and writing basic SELECT, WHERE, and GROUP BY queries.",
+      "competencies": ["Data Management", "SQL"],
+      "subcompetencies": ["Database Fundamentals", "SQL Querying"],
+      "modules": [
+        "Relational Concepts and Normalization",
+        "Writing SQL Queries for Tabular Retrieval",
+        "Table Joins and Subqueries"
+      ],
+      "duration_hours": 1.0,
+      "level": "Beginner",
+      "prerequisites": [],
+      "role_tags": ["Statistical Officer", "Junior Statistical Officer"],
+      "department_tags": ["Official Statistics", "DIID"]
+    },
+    {
+      "id": "TPAC-DM-002",
+      "source": "TPAC",
+      "title": "Data Quality Assurance in Survey Cycles",
+      "description": "Field-to-compilation quality protocols, logical consistency rules, validation routines, and imputation procedures.",
+      "competencies": ["Data Management", "Data Quality Frameworks"],
+      "subcompetencies": ["Data Quality and Governance", "GSBPM Lifecycle"],
+      "modules": [
+        "GSBPM Quality Gates in Data Collection",
+        "Logical Inconsistency Detection Algorithms",
+        "Imputation Techniques for Non-response"
+      ],
+      "duration_hours": 1.0,
+      "level": "Intermediate",
+      "prerequisites": ["IGOT-DM-001"],
+      "role_tags": ["Statistical Officer"],
+      "department_tags": ["Official Statistics", "FOD", "DIID"]
+    },
+    {
+      "id": "IGOT-DM-003",
+      "source": "IGOT",
+      "title": "Data Governance and National Metadata Standards",
+      "description": "Government data stewardship, SDMX standard compliance, microdata anonymization, and open dissemination policies.",
+      "competencies": ["Data Management", "Metadata Standards"],
+      "subcompetencies": ["Data Quality and Governance", "SDMX Implementation"],
+      "modules": [
+        "National Data Sharing and Accessibility Policy (NDSAP)",
+        "SDMX Metadata Registries",
+        "Data Cataloging and Microdata Archiving"
+      ],
+      "duration_hours": 1.0,
+      "level": "Intermediate",
+      "prerequisites": [],
+      "role_tags": ["Statistical Officer", "Senior Statistical Officer / Assistant Director"],
+      "department_tags": ["Official Statistics", "DIID"]
+    },
+    {
+      "id": "IGOT-STAT-001",
+      "source": "IGOT",
+      "title": "Statistical Analysis Fundamentals",
+      "description": "Measures of central tendency, dispersion, probability distributions, and parameter estimation for official statisticians.",
+      "competencies": ["Statistical Analysis"],
+      "subcompetencies": ["Descriptive Statistics", "Hypothesis Testing"],
+      "modules": [
+        "Univariate and Bivariate Summaries",
+        "Probability Distributions in Sample Surveys",
+        "Standard Error and Confidence Intervals"
+      ],
+      "duration_hours": 3.0,
+      "level": "Beginner",
+      "prerequisites": [],
+      "role_tags": ["Statistical Officer", "Junior Statistical Officer"],
+      "department_tags": ["Official Statistics", "FOD"]
+    },
+    {
+      "id": "TPAC-STAT-014",
+      "source": "TPAC",
+      "title": "Advanced Official Statistics Data Analysis",
+      "description": "Comprehensive econometric modeling, decomposition of time series, seasonal adjustment (X-13ARIMA-SEATS), and multi-level survey modeling.",
+      "competencies": ["Statistical Analysis", "Data Management"],
+      "subcompetencies": ["Time Series Analysis", "Hypothesis Testing"],
+      "modules": [
+        "Seasonal Adjustment of National Accounts Data",
+        "Complex Survey Variance Estimation",
+        "Microdata Econometric Regressions"
+      ],
+      "duration_hours": 16.0,
+      "level": "Advanced",
+      "prerequisites": ["IGOT-STAT-001"],
+      "role_tags": ["Statistical Officer", "Senior Statistical Officer / Assistant Director"],
+      "department_tags": ["Official Statistics", "NAD"]
+    },
+    {
+      "id": "IGOT-COMM-001",
+      "source": "IGOT",
+      "title": "Official Statistical Reporting and Communication",
+      "description": "Drafting clear, objective press releases, executive summaries, and technical notes for policymakers and the public.",
+      "competencies": ["Communication"],
+      "subcompetencies": ["Report Writing", "Briefing Note Preparation"],
+      "modules": [
+        "Structure of Official Statistical Bulletins",
+        "Communicating Uncertainty to Non-Statisticians",
+        "Writing Executive Summaries for Parliament"
+      ],
+      "duration_hours": 2.0,
+      "level": "Intermediate",
+      "prerequisites": [],
+      "role_tags": ["Statistical Officer", "Senior Statistical Officer / Assistant Director"],
+      "department_tags": ["Official Statistics", "DIID"]
+    }
+  ]
+}

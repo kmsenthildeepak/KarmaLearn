@@ -1,0 +1,184 @@
+{
+  "roles": [
+    {
+      "role_id": "ROLE-SO-01",
+      "role_name": "Statistical Officer",
+      "department": "Official Statistics",
+      "description": "Officer responsible for survey supervision, statistical compilation, data validation, and analytical report preparation in MoSPI field offices or divisions.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS: These required competency levels are benchmark demonstration values created for SIH26101 prototype validation and do not represent officially notified MoSPI cadre recruitment rules.",
+      "required_competencies": {
+        "Statistical Analysis": 80,
+        "Data Visualization": 80,
+        "Python": 70,
+        "Data Management": 75,
+        "Communication": 70
+      },
+      "optional_competencies": {
+        "Digital Governance": 60,
+        "Survey Design": 65,
+        "Sampling": 65
+      },
+      "typical_experience_years": 4
+    },
+    {
+      "role_id": "ROLE-JSO-01",
+      "role_name": "Junior Statistical Officer",
+      "department": "Field Operations Division (FOD)",
+      "description": "Entry-level statistical cadre responsible for primary survey enumeration, digital data entry via CAPI, and field-level validation.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Statistical Analysis": 65,
+        "Data Visualization": 60,
+        "Python": 50,
+        "Data Management": 65,
+        "Communication": 65
+      },
+      "optional_competencies": {
+        "Survey Design": 60,
+        "Digital Governance": 50
+      },
+      "typical_experience_years": 1
+    },
+    {
+      "role_id": "ROLE-SSO-01",
+      "role_name": "Senior Statistical Officer / Assistant Director",
+      "department": "National Accounts Division (NAD)",
+      "description": "Senior cadre overseeing macroeconomic aggregation, national accounts compilation, and high-level statistical policy briefings.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Statistical Analysis": 85,
+        "National Accounts": 85,
+        "Data Visualization": 80,
+        "Python": 75,
+        "Data Management": 80,
+        "Communication": 85,
+        "Leadership": 80
+      },
+      "optional_competencies": {
+        "Digital Governance": 70,
+        "AI/ML": 65
+      },
+      "typical_experience_years": 8
+    },
+    {
+      "role_id": "ROLE-SFO-01",
+      "role_name": "Survey Field Officer",
+      "department": "Field Operations Division (FOD)",
+      "description": "Field investigator and supervisory cadre responsible for survey schedule administration, CAPI mobile listing, and quality audits.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Survey Design": 80,
+        "Statistical Analysis": 75,
+        "Data Management": 75,
+        "Communication": 75
+      },
+      "optional_competencies": {
+        "Sampling": 70,
+        "Digital Governance": 65
+      },
+      "typical_experience_years": 3
+    },
+    {
+      "role_id": "ROLE-DSTO-01",
+      "role_name": "Data Scientist / Technical Officer",
+      "department": "Data Analytics & IT Division",
+      "description": "Technical cadre developing automated statistical ETL pipelines, microdata analytics dashboards, and large-scale data processing workflows.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Python": 85,
+        "Data Management": 80,
+        "Data Visualization": 80,
+        "Statistical Analysis": 75
+      },
+      "optional_competencies": {
+        "AI/ML": 70,
+        "Digital Governance": 65
+      },
+      "typical_experience_years": 4
+    },
+    {
+      "role_id": "ROLE-DIR-01",
+      "role_name": "Director / Joint Director",
+      "department": "Coordination & Policy Division",
+      "description": "Executive civil service leadership overseeing strategic statistical policy, inter-ministerial coordination, and national release calendars.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Communication": 90,
+        "Statistical Analysis": 80,
+        "National Accounts": 80,
+        "Data Management": 75
+      },
+      "optional_competencies": {
+        "Leadership": 85,
+        "Decision Making": 85
+      },
+      "typical_experience_years": 10
+    },
+    {
+      "role_id": "ROLE-SSS-01",
+      "role_name": "Subordinate Statistical Service (SSS)",
+      "department": "Field Operations Division (FOD)",
+      "description": "Operational statistical cadre conducting nationwide socioeconomic surveys, CAPI data collection, and preliminary compilation.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Statistical Analysis": 75,
+        "Data Visualization": 70,
+        "Python": 60,
+        "Data Management": 70,
+        "Communication": 70
+      },
+      "optional_competencies": {
+        "Survey Design": 65,
+        "Sampling": 60
+      },
+      "typical_experience_years": 2
+    },
+    {
+      "role_id": "ROLE-ISS-01",
+      "role_name": "Indian Statistical Service (ISS)",
+      "department": "National Accounts Division (NAD)",
+      "description": "Senior civil service statistical cadre responsible for macroeconomic policy, national accounts compilation, and statistical governance.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Statistical Analysis": 85,
+        "Data Visualization": 80,
+        "Python": 70,
+        "Data Management": 75,
+        "Communication": 80
+      },
+      "optional_competencies": {
+        "National Accounts": 80,
+        "Leadership": 75
+      },
+      "typical_experience_years": 5
+    },
+    {
+      "role_id": "ROLE-DES-01",
+      "role_name": "State Directorate of Economics & Statistics (State DES)",
+      "department": "State Planning & Development Unit",
+      "description": "State-level statistical administration compiling Gross State Domestic Product (GSDP), district indicators, and local surveys.",
+      "is_demo_role": true,
+      "disclaimer": "PROTOTYPE / DEMO THRESHOLDS for SIH26101 prototype validation.",
+      "required_competencies": {
+        "Statistical Analysis": 75,
+        "Data Visualization": 70,
+        "Python": 60,
+        "Data Management": 70,
+        "Communication": 70
+      },
+      "optional_competencies": {
+        "Survey Design": 60,
+        "Digital Governance": 55
+      },
+      "typical_experience_years": 3
+    }
+  ]
+}

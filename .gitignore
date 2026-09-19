@@ -1,0 +1,72 @@
+# ==========================================
+# KarmaLearn - Root
+# ==========================================
+
+# ---------- OS ----------
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# ---------- IDE ----------
+.idea/
+.vscode/
+*.iml
+
+# ---------- Logs ----------
+*.log
+logs/
+
+# ==========================================
+# FRONTEND - React / Vite
+# ==========================================
+karmalearn/node_modules/
+karmalearn/dist/
+karmalearn/.vite/
+karmalearn/.env
+karmalearn/.env.*
+!karmalearn/.env.example
+
+# ==========================================
+# BACKEND - Spring Boot / Maven
+# ==========================================
+karmalearn-backend/target/
+karmalearn-backend/.classpath
+karmalearn-backend/.project
+karmalearn-backend/.settings/
+karmalearn-backend/.env
+karmalearn-backend/.env.*
+!karmalearn-backend/.env.example
+
+# ==========================================
+# AI - Python / FastAPI
+# ==========================================
+karmalearn-ai/.venv/
+karmalearn-ai/venv/
+karmalearn-ai/__pycache__/
+karmalearn-ai/**/__pycache__/
+*.py[cod]
+
+karmalearn-ai/.pytest_cache/
+karmalearn-ai/.mypy_cache/
+karmalearn-ai/.ruff_cache/
+
+karmalearn-ai/.env
+karmalearn-ai/.env.*
+!karmalearn-ai/.env.example
+
+# Generated/runtime data
+karmalearn-ai/vector_store/
+karmalearn-ai/*.faiss
+karmalearn-ai/*.index
+
+# Temporary/debug files
+karmalearn-ai/tmp/
+karmalearn-ai/temp/
+karmalearn-ai/scratch/
+
+# ==========================================
+# Python tooling
+# ==========================================
+.pytest_cache/
+.coverage
+htmlcov/
