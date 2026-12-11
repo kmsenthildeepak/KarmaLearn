@@ -14,6 +14,8 @@ const DEMO_USERS = [
 ];
 
 export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
+  const [authMode, setAuthMode] = useState("login"); // "login" | "register"
+  const [name, setName] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -22,8 +24,12 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
 
   const handleSubmit = async (e) => {
     e?.preventDefault();
-    if (!username.trim() || !password.trim()) {
-      setError("Please enter both username and password.");
+    if (!username.trim() || !password.trim() || (authMode === "register" && !name.trim())) {
+      setError(
+        authMode === "register"
+          ? "Please enter full name, email, and password (min 6 chars)."
+          : "Please enter both username and password."
+      );
       return;
     }
 
@@ -31,7 +37,9 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
     setError(null);
 
     try {
-      const response = await authApi.login(username.trim(), password.trim());
+      const response = authMode === "register"
+        ? await authApi.register({ name: name.trim(), username: username.trim(), password: password.trim() })
+        : await authApi.login(username.trim(), password.trim());
       if (response && response.token) {
         localStorage.setItem("karmalearn_token", response.token);
         localStorage.setItem("karmalearn_learner_id", response.learnerId);
@@ -40,8 +48,34 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
         setError("Invalid response from authentication service.");
       }
     } catch (err) {
-      console.error("Login failed:", err);
-      setError(err.message || "Invalid username or password. Please try again.");
+      console.error("Auth failed:", err);
+      setError(err.message || "Authentication failed. Please verify your credentials.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleAdminSignIn = async () => {
+    if (!password.trim()) {
+      setError("Please enter the administrator password in the form above to access the Admin Dashboard.");
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const adminUser = username.trim().toLowerCase() === "admin@karmalearn.gov.in"
+        ? username.trim()
+        : "admin@karmalearn.gov.in";
+      const response = await authApi.adminLogin(adminUser, password.trim());
+      if (response && response.token) {
+        localStorage.setItem("karmalearn_token", response.token);
+        localStorage.setItem("karmalearn_learner_id", response.learnerId);
+        onAdminLogin(response);
+      } else {
+        setError("Invalid administrator authentication response.");
+      }
+    } catch (err) {
+      setError(err.message || "Administrator login failed.");
     } finally {
       setLoading(false);
     }
@@ -99,13 +133,27 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
         border: `1px solid ${COLORS.line}`,
         boxSizing: "border-box",
       }}>
-        <div style={{ marginBottom: 20 }}>
-          <h2 style={{ fontFamily: FONT_HEAD, fontSize: 20, color: COLORS.ink, margin: 0, fontWeight: 600 }}>
-            Learner Sign In
-          </h2>
-          <p style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.muted, marginTop: 4 }}>
-            Enter your official credentials to access your personalized competency dashboard.
-          </p>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 18 }}>
+          <div>
+            <h2 style={{ fontFamily: FONT_HEAD, fontSize: 20, color: COLORS.ink, margin: 0, fontWeight: 600 }}>
+              {authMode === "register" ? "Create Learner Account" : "Learner Sign In"}
+            </h2>
+            <p style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.muted, marginTop: 4, marginBottom: 0 }}>
+              {authMode === "register"
+                ? "Register your official learner account to track competencies."
+                : "Enter your official credentials to access your personalized competency dashboard."}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => { setAuthMode(authMode === "login" ? "register" : "login"); setError(null); }}
+            style={{
+              background: "#F0F4FA", border: `1px solid ${COLORS.line}`, borderRadius: 6,
+              padding: "6px 10px", fontSize: 12, fontWeight: 600, color: COLORS.navy, cursor: "pointer",
+            }}
+          >
+            {authMode === "login" ? "Register" : "Back to Sign In"}
+          </button>
         </div>
 
         {error && (
@@ -149,6 +197,40 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
         `}</style>
 
         <form onSubmit={handleSubmit}>
+          {authMode === "register" && (
+            <div style={{ marginBottom: 16 }}>
+              <label style={{ display: "block", fontFamily: FONT_BODY, fontSize: 13, fontWeight: 500, color: COLORS.ink, marginBottom: 6 }}>
+                Full Name
+              </label>
+              <div style={{ position: "relative", display: "flex", alignItems: "center" }}>
+                <div style={{ position: "absolute", left: 12, top: "50%", transform: "translateY(-50%)", color: COLORS.muted, display: "flex", alignItems: "center", pointerEvents: "none" }}>
+                  <User size={16} />
+                </div>
+                <input
+                  type="text"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  placeholder="e.g. Priya Nair"
+                  required
+                  className="login-input"
+                  style={{
+                    width: "100%",
+                    padding: "10px 12px 10px 38px",
+                    borderRadius: 8,
+                    border: `1px solid ${COLORS.line}`,
+                    fontFamily: FONT_BODY,
+                    fontSize: 14,
+                    outline: "none",
+                    boxSizing: "border-box",
+                    background: "#FAFAFA",
+                    color: "#111827",
+                    colorScheme: "light",
+                  }}
+                />
+              </div>
+            </div>
+          )}
+
           <div style={{ marginBottom: 16 }}>
             <label style={{ display: "block", fontFamily: FONT_BODY, fontSize: 13, fontWeight: 500, color: COLORS.ink, marginBottom: 6 }}>
               Username / Email
@@ -250,7 +332,9 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
               fontSize: 14,
             }}
           >
-            {loading ? "Authenticating..." : "Sign In to KarmaLearn"}
+            {loading
+              ? "Authenticating..."
+              : (authMode === "register" ? "Register & Start Assessment" : "Sign In to KarmaLearn")}
             {!loading && <ArrowRight size={16} />}
           </PrimaryButton>
         </form>
@@ -314,7 +398,8 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
         <div style={{ marginTop: 18, textAlign: "center" }}>
           <button
             type="button"
-            onClick={onAdminLogin}
+            onClick={handleAdminSignIn}
+            disabled={loading}
             style={{
               background: "transparent",
               border: "none",
@@ -335,7 +420,7 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
       </div>
 
       <p style={{ fontFamily: FONT_BODY, fontSize: 11.5, color: "#7C869A", marginTop: 24, textAlign: "center" }}>
-        SIH26101 Prototype · Spring Boot REST Backend (8081) · Python AI Microservice (8000)
+        SIH26101 Prototype · React Frontend · Spring Boot REST API · FastAPI AI Service
       </p>
     </div>
   );

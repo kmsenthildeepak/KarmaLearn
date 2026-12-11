@@ -5,6 +5,14 @@ export const authApi = {
     return await post("/auth/login", { username, password });
   },
 
+  adminLogin: async (username, password) => {
+    return await post("/auth/admin/login", { username, password });
+  },
+
+  register: async (payload) => {
+    return await post("/auth/register", payload);
+  },
+
   logout: async () => {
     try {
       await post("/auth/logout", {});
@@ -18,5 +26,9 @@ export const authApi = {
 
   getMe: async () => {
     return await get("/auth/me");
+  },
+
+  getAdminOverview: async () => {
+    return await get("/admin/overview");
   },
 };

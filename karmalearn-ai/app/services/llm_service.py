@@ -549,7 +549,7 @@ class MockLLMProvider(LLMProvider):
             'why data visualization', 'categories of data visualization', 'initial total', 'calculations',
             'code integration', 'visualization tool', 'chart', 'tools', 'tool', 'data', 'point', 'points',
             'line', 'lines', 'visuals', 'visual', 'ways', 'way', 'methods', 'method', 'types', 'type',
-            'dashboards and displays', 'cumulative data'
+            'dashboards and displays', 'cumulative data', 'reason', 'cause', 'effect', 'answer', 'solution'
         }
 
         QUESTION_STOPWORDS = {
@@ -741,7 +741,7 @@ class MockLLMProvider(LLMProvider):
                 "aim", "goal", "objective", "purpose", "idea", "aspect", "aspects", "rule", "rules",
                 "note", "practice", "practices", "way", "ways", "point", "points", "focus", "challenge",
                 "benefit", "benefits", "guideline", "guidelines", "standard", "standards", "overview",
-                "introduction", "question", "questions"
+                "introduction", "question", "questions", "reason", "cause", "effect", "answer", "solution"
             }
             adjective_qualifiers = {
                 "overarching", "primary", "main", "key", "basic", "general", "core", "central",
@@ -773,10 +773,15 @@ class MockLLMProvider(LLMProvider):
                 return False
             return True
 
-        IS_BULLET = re.compile(r"^\s*(?:[➢•·–—\-*→\u27a2\u2022\u25b6\u25c6\u25aa\u2756❖]+|\d+(?:\.\d+)*[.)]?|[a-zA-Z][.)])\s*")
+        IS_BULLET = re.compile(r"^\s*(?:[➢•·–—\-*→✦✧➤●○■▪▸✓✔\u27a2\u2022\u25b6\u25c6\u25aa\u2756\u2726\u2727❖]+|\d+(?:\.\d+)*[.)]?|[a-zA-Z][.)])\s*")
         IS_CODE = re.compile(r"^\s*(?:#|>>>|def\b|class\b|import\b|from\b|try:|except\b|finally:|while\b|for\b|with\b|if\b|elif\b|else:|print\(|assert\b|[a-z_][a-z0-9_]*\s*=\s*(?:\d+|['\"\[{(]|[a-z_][a-z0-9_.]*\()|\w+\.\w+\()")
         IS_MODE = re.compile(r"^(?:[rwax]\+?|[tb])\s*:", re.I)
-        VERBS = {'is', 'are', 'was', 'were', 'has', 'have', 'can', 'will', 'does', 'occur', 'occurs', 'contains', 'supports', 'performs', 'takes', 'provides', 'uses', 'runs', 'maps', 'translates'}
+        VERBS = {
+            'is', 'are', 'was', 'were', 'has', 'have', 'can', 'will', 'does', 'occur', 'occurs',
+            'contains', 'supports', 'performs', 'takes', 'provides', 'uses', 'runs', 'maps', 'translates',
+            'identifies', 'defines', 'extends', 'lets', 'enables', 'allows', 'stores', 'delivers',
+            'retrieves', 'connects', 'controls', 'bridges', 'maintains', 'converts', 'handles', 'establishes'
+        }
 
         def is_heading(line: str) -> bool:
             l = line.strip()
@@ -1432,9 +1437,33 @@ class MockLLMProvider(LLMProvider):
                             "family": "BEHAVIOR_RULE"
                         })
 
-                # Concept Extraction: Pattern A (Term: Definition), Pattern B (Equative 'Term = Def'), Pattern C (Term [qualifier] is/verb Def), Pattern D (Declarative Factual Sentences)
+                # Concept Extraction: Pattern A (Term: Definition), Pattern B (Equative 'Term = Def'), Pattern C (Term [qualifier] is/verb Def), Pattern D (Every/Each Declarative), Pattern E (Pipe Table 'Concept | Definition')
                 scan_units = list(unwrapped)
                 for unit in scan_units:
+                    # Pattern E: Pipe-delimited glossary/table rows extracted from DOCX/PDF tables (e.g. "DNS | Translates domain names to IP addresses")
+                    if "|" in unit and not re.search(r"\b(?:Step\s+\d|GATE|Answer:|Find\s+|Problem)\b", unit, re.I):
+                        pipe_parts = [p.strip() for p in unit.split("|") if p.strip()]
+                        if len(pipe_parts) >= 2:
+                            start_i = 1 if pipe_parts[0].isdigit() and len(pipe_parts) >= 3 else 0
+                            if start_i + 1 < len(pipe_parts):
+                                raw_term = re.sub(r"^(?:What\s+is\s+|Define\s+|List\s+)", "", pipe_parts[start_i], flags=re.I).rstrip("? ").strip()
+                                raw_defn = pipe_parts[start_i + 1].strip()
+                                if _is_valid_concept(raw_term) and _is_valid_definition(raw_defn):
+                                    term = _sanitize_concept(raw_term)
+                                    defn = raw_defn.strip().rstrip(".,; ")
+                                    prop_quote = _clean_source_quote(f"{pipe_parts[start_i]} | {defn}")
+                                    candidates.append({
+                                        "concept": term,
+                                        "question": f"What is {term}?",
+                                        "correct": defn[0].upper() + defn[1:] if len(defn) > 1 else defn,
+                                        "explanation": f"According to source documentation: '{prop_quote}'.",
+                                        "source_quote": prop_quote,
+                                        "distractors": [],
+                                        "cid": cid,
+                                        "page": p_num,
+                                        "family": "DEFINITION"
+                                    })
+
                     # Pattern B: "Concept = definition" (e.g. "Sockets = IP address + port number, uniquely identifying an application endpoint.")
                     for m_eq in re.finditer(r"(?:^|(?<=[.?!;]))\s*([A-Z][A-Za-z0-9\s/\-]{1,35}?)\s*=\s*([A-Za-z0-9][^.\n]{18,160})(?:[.?!]|$)", unit):
                         raw_term = m_eq.group(1).strip()
@@ -1457,7 +1486,7 @@ class MockLLMProvider(LLMProvider):
 
                     for m_col in re.finditer(r"(?:^|(?<=[.?!;]))\s*([A-Z][A-Za-z0-9\s/\-]{1,35}(?:\s*\([^)]{1,30}\))?):\s*([A-Za-z][^.?!;\n]{18,150})[.?!;]?", unit):
                         raw_term = m_col.group(1).strip()
-                        raw_defn = m_col.group(2).strip()
+                        raw_defn = re.sub(r"\s*Data Communication and Networks\s*\|.*$", "", m_col.group(2).strip()).strip()
                         if _is_valid_concept(raw_term) and _is_valid_definition(raw_defn):
                             term = _sanitize_concept(raw_term)
                             defn = raw_defn.strip().rstrip(".,; ")
@@ -1558,7 +1587,7 @@ class MockLLMProvider(LLMProvider):
                                 "family": family
                             })
 
-                    for m_is in re.finditer(r"(?:^|(?<=[.?!;]))\s*(?:The\s+)?([A-Z][A-Za-z0-9\s/\-]{1,30}(?:\s*\([^)]{1,30}\))?)\s+(?:is\s+(?:\b(?:a|an|the|also\s+known\s+as|defined\s+as)\b)?\s*|are\s+(?:\b(?:a|an|the)\b)?\s*|was\s+created\s+to\s+|refers\s+to\s+|displays?\s+|uses?\s+|provides?\s+|runs?\s+|operates?\s+|translates?\s+|maps?\s+|manages?\s+|handles?\s+|supports?\s+|establishes?\s+)([^.?!;\n]{18,150})[.?!;]?", unit):
+                    for m_is in re.finditer(r"(?:^|(?<=[.?!;]))\s*(?:The\s+|A\s+|An\s+)?([A-Z][A-Za-z0-9\s/\-]{1,30}(?:\s*\([^)]{1,30}\))?)\s+(?:is\s+(?:\b(?:a|an|the|also\s+known\s+as|defined\s+as)\b)?\s*|are\s+(?:\b(?:a|an|the)\b)?\s*|was\s+created\s+to\s+|refers\s+to\s+|relies\s+on\s+|displays?\s+|uses?\s+|provides?\s+|runs?\s+|operates?\s+|translates?\s+|maps?\s+|manages?\s+|handles?\s+|supports?\s+|establishes?\s+|identifies?\s+|defines?\s+|extends?\s+|lets?\s+|enables?\s+|allows?\s+|stores?\s+|delivers?\s+|retrieves?\s+|connects?\s+|controls?\s+|bridges?\s+|maintains?\s+|converts?\s+)([^.?!;\n]{18,150})[.?!;]?", unit):
                         raw_term = m_is.group(1).strip()
                         raw_defn = m_is.group(2).strip()
                         if _is_valid_concept(raw_term) and _is_valid_definition(raw_defn):

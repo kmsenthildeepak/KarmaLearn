@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { CheckCircle2, Circle, Target, Sparkles, Check, X, RotateCcw } from "lucide-react";
 import { assessmentApi } from "../api/assessmentApi";
 import {
@@ -13,10 +13,12 @@ export default function AssessmentScreen({ learnerId = "LEARNER-ARUN-001", setSc
   const [assessmentData, setAssessmentData] = useState(null);
   const [answers, setAnswers] = useState({});
   const [evaluation, setEvaluation] = useState(null);
+  const loadedForLearnerRef = useRef(null);
 
-  // Generate assessment on first mount or learner change
+  // Generate assessment on first mount or learner change (guarded against StrictMode double-invoke)
   useEffect(() => {
-    if (learnerId) {
+    if (learnerId && loadedForLearnerRef.current !== learnerId) {
+      loadedForLearnerRef.current = learnerId;
       loadAssessment();
     }
   }, [learnerId]);
@@ -33,6 +35,7 @@ export default function AssessmentScreen({ learnerId = "LEARNER-ARUN-001", setSc
         localStorage.setItem("karmalearn_assessment_id", res.assessment_id);
       }
     } catch (err) {
+      loadedForLearnerRef.current = null;
       setError(err.message || "Failed to generate assessment questions from backend.");
     } finally {
       setLoading(false);
@@ -166,7 +169,35 @@ export default function AssessmentScreen({ learnerId = "LEARNER-ARUN-001", setSc
                   {qr.is_correct ? "CORRECT (+1)" : "INCORRECT (0)"}
                 </span>
               </div>
-              <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.muted, marginTop: 4 }}>
+              <div style={{ fontFamily: FONT_BODY, fontSize: 13.5, fontWeight: 500, color: COLORS.ink, marginTop: 6, marginBottom: 6 }}>
+                {qr.question || assessmentData?.questions?.find((q) => q.question_id === qr.question_id)?.question}
+              </div>
+              {(() => {
+                const opts = qr.options && qr.options.length > 0
+                  ? qr.options
+                  : (assessmentData?.questions?.find((q) => q.question_id === qr.question_id)?.options || []);
+                const userIdx = qr.user_answer;
+                const corrIdx = qr.correct_option;
+                const userText = (userIdx !== null && userIdx !== undefined && opts[userIdx])
+                  ? `${String.fromCharCode(65 + userIdx)}. ${opts[userIdx]}`
+                  : (userIdx !== null && userIdx !== undefined ? `Option ${String.fromCharCode(65 + userIdx)}` : "Not answered");
+                const corrText = (corrIdx !== null && corrIdx !== undefined && opts[corrIdx])
+                  ? `${String.fromCharCode(65 + corrIdx)}. ${opts[corrIdx]}`
+                  : `Option ${String.fromCharCode(65 + (corrIdx ?? 0))}`;
+                return (
+                  <div style={{ fontFamily: FONT_BODY, fontSize: 12.5, marginBottom: 6, display: "flex", flexDirection: "column", gap: 3 }}>
+                    <div style={{ color: qr.is_correct ? COLORS.teal : COLORS.rose }}>
+                      <strong>Your Answer:</strong> {userText}
+                    </div>
+                    {!qr.is_correct && (
+                      <div style={{ color: COLORS.teal }}>
+                        <strong>Correct Answer:</strong> {corrText}
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
+              <div style={{ fontFamily: FONT_BODY, fontSize: 12.5, color: COLORS.muted, marginTop: 4 }}>
                 {qr.explanation}
               </div>
             </div>

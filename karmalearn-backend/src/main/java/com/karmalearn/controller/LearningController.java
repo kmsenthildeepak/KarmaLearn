@@ -15,14 +15,19 @@ import org.springframework.web.bind.annotation.*;
 public class LearningController {
 
     private final LearningService learningService;
+    private final com.karmalearn.service.AuthService authService;
 
-    public LearningController(LearningService learningService) {
+    public LearningController(LearningService learningService, com.karmalearn.service.AuthService authService) {
         this.learningService = learningService;
+        this.authService = authService;
     }
 
     @PostMapping("/recommend")
     @Operation(summary = "Recommend personalized learning resources", description = "Generates prioritized learning paths combining iGOT and TPAC/NSSTA resources")
-    public ResponseEntity<LearningRecommendResponse> recommendLearning(@Valid @RequestBody LearningRecommendAppRequest request) {
+    public ResponseEntity<LearningRecommendResponse> recommendLearning(
+            @Valid @RequestBody LearningRecommendAppRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateLearnerAccess(authHeader, request.getLearnerId());
         LearningRecommendResponse response = learningService.recommendLearning(request);
         return ResponseEntity.ok(response);
     }

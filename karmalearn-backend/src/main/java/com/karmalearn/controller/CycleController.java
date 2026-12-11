@@ -36,8 +36,12 @@ public class CycleController {
 
     @GetMapping("/{cycleId}")
     @Operation(summary = "Get learning cycle record", description = "Retrieves persisted telemetry and execution stages for a learning cycle")
-    public ResponseEntity<LearningCycle> getCycle(@PathVariable String cycleId) {
+    public ResponseEntity<LearningCycle> getCycle(
+            @PathVariable String cycleId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.parseAndVerifyJwt(authHeader);
         LearningCycle cycle = cycleService.getCycle(cycleId);
+        authService.validateLearnerAccess(authHeader, cycle.getLearnerId());
         return ResponseEntity.ok(cycle);
     }
 }

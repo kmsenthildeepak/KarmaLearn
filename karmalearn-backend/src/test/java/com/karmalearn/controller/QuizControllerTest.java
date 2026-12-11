@@ -6,6 +6,7 @@ import com.karmalearn.dto.competency.CompetencyUpdateResponse;
 import com.karmalearn.dto.quiz.*;
 import com.karmalearn.entity.QuizSession;
 import com.karmalearn.repository.QuizSessionRepository;
+import com.karmalearn.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -36,8 +37,15 @@ class QuizControllerTest {
     @Autowired
     private QuizSessionRepository quizSessionRepository;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private KarmaLearnAiClient aiClient;
+
+    private String arunToken() {
+        return "Bearer " + authService.generateJwtToken("LEARNER-ARUN-001", "arun@gmail.com", "LEARNER", 3600);
+    }
 
     @Test
     void testGenerateQuizSuccess() throws Exception {
@@ -75,6 +83,7 @@ class QuizControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/quizzes/generate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -121,6 +130,7 @@ class QuizControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/quizzes/generate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -182,6 +192,7 @@ class QuizControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/quizzes/QUIZ-EVAL-001/evaluate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -199,6 +210,7 @@ class QuizControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/quizzes/NONEXISTENT-QUIZ/evaluate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
@@ -218,7 +230,8 @@ class QuizControllerTest {
                 .build();
         quizSessionRepository.save(session);
 
-        mockMvc.perform(get("/api/quizzes/QUIZ-GET-001"))
+        mockMvc.perform(get("/api/quizzes/QUIZ-GET-001")
+                        .header("Authorization", arunToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.quizId").value("QUIZ-GET-001"))
                 .andExpect(jsonPath("$.status").value("GENERATED"));
@@ -226,7 +239,8 @@ class QuizControllerTest {
 
     @Test
     void testGetQuizSessionNotFound() throws Exception {
-        mockMvc.perform(get("/api/quizzes/QUIZ-UNKNOWN"))
+        mockMvc.perform(get("/api/quizzes/QUIZ-UNKNOWN")
+                        .header("Authorization", arunToken()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -273,6 +287,7 @@ class QuizControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/quizzes/generate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest())
@@ -302,7 +317,7 @@ class QuizControllerTest {
                 .header("Authorization", "Bearer " + token)
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isUnauthorized());
+                .andExpect(status().isForbidden());
     }
 
     @Test
@@ -325,6 +340,7 @@ class QuizControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/quizzes/QUIZ-NO-COMP/evaluate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());

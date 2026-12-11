@@ -17,21 +17,29 @@ import org.springframework.web.bind.annotation.*;
 public class CompetencyController {
 
     private final CompetencyService competencyService;
+    private final com.karmalearn.service.AuthService authService;
 
-    public CompetencyController(CompetencyService competencyService) {
+    public CompetencyController(CompetencyService competencyService, com.karmalearn.service.AuthService authService) {
         this.competencyService = competencyService;
+        this.authService = authService;
     }
 
     @PostMapping("/analyze")
     @Operation(summary = "Analyze competency gaps", description = "Computes gaps between learner's current scores and role requirements, classifying priority levels")
-    public ResponseEntity<CompetencyAnalyzeResponse> analyzeCompetencies(@Valid @RequestBody CompetencyAnalyzeAppRequest request) {
+    public ResponseEntity<CompetencyAnalyzeResponse> analyzeCompetencies(
+            @Valid @RequestBody CompetencyAnalyzeAppRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateLearnerAccess(authHeader, request.getLearnerId());
         CompetencyAnalyzeResponse response = competencyService.analyzeCompetencies(request);
         return ResponseEntity.ok(response);
     }
 
     @PostMapping("/update")
     @Operation(summary = "Update competency score", description = "Applies evidence-based learning gain to a competency score and persists it in the database")
-    public ResponseEntity<CompetencyUpdateResponse> updateCompetency(@Valid @RequestBody CompetencyUpdateAiRequest request) {
+    public ResponseEntity<CompetencyUpdateResponse> updateCompetency(
+            @Valid @RequestBody CompetencyUpdateAiRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateLearnerAccess(authHeader, request.getLearnerId());
         CompetencyUpdateResponse response = competencyService.updateCompetency(request);
         return ResponseEntity.ok(response);
     }

@@ -64,13 +64,14 @@ def get_assessment(assessment_id: str) -> StoredAssessment:
 )
 def evaluate_assessment(request: AssessmentEvaluateRequest) -> AssessmentEvaluateResponse:
     stored = orchestrator.get_assessment(request.assessment_id)
-    if not stored:
+    active_questions = stored.questions if stored else request.questions
+    if not active_questions:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Assessment '{request.assessment_id}' not found."
         )
     try:
-        return orchestrator.evaluate_assessment(request, questions=stored.questions)
+        return orchestrator.evaluate_assessment(request, questions=active_questions)
     except ValueError as val_err:
         logger.warning(f"Validation error during evaluation: {val_err}")
         raise HTTPException(

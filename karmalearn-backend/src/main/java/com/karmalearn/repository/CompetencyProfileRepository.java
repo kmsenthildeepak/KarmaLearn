@@ -10,6 +10,7 @@ import java.util.Optional;
 @Repository
 public interface CompetencyProfileRepository extends JpaRepository<CompetencyProfile, Long> {
     List<CompetencyProfile> findByLearnerId(String learnerId);
+    List<CompetencyProfile> findAllByLearnerIdAndCompetency(String learnerId, String competency);
     Optional<CompetencyProfile> findByLearnerIdAndCompetency(String learnerId, String competency);
     void deleteByLearnerId(String learnerId);
 }

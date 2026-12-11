@@ -17,21 +17,31 @@ import org.springframework.web.bind.annotation.*;
 public class AssessmentController {
 
     private final AssessmentService assessmentService;
+    private final com.karmalearn.service.AuthService authService;
 
-    public AssessmentController(AssessmentService assessmentService) {
+    public AssessmentController(AssessmentService assessmentService, com.karmalearn.service.AuthService authService) {
         this.assessmentService = assessmentService;
+        this.authService = authService;
     }
 
     @PostMapping("/generate")
     @Operation(summary = "Generate competency assessment", description = "Creates a role-aligned assessment blueprint and generates questions using AI")
-    public ResponseEntity<AssessmentResponse> generateAssessment(@Valid @RequestBody AssessmentGenerateAppRequest request) {
+    public ResponseEntity<AssessmentResponse> generateAssessment(
+            @Valid @RequestBody AssessmentGenerateAppRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateLearnerAccess(authHeader, request.getLearnerId());
         AssessmentResponse response = assessmentService.generateAssessment(request);
         return ResponseEntity.ok(response);
     }
 
     @GetMapping("/{assessmentId}")
     @Operation(summary = "Get assessment by ID", description = "Retrieves stored assessment blueprint and questions")
-    public ResponseEntity<AssessmentResponse> getAssessment(@PathVariable String assessmentId) {
+    public ResponseEntity<AssessmentResponse> getAssessment(
+            @PathVariable String assessmentId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.parseAndVerifyJwt(authHeader);
+        com.karmalearn.entity.AssessmentSession session = assessmentService.getAssessmentSession(assessmentId);
+        authService.validateLearnerAccess(authHeader, session.getLearnerId());
         AssessmentResponse response = assessmentService.getAssessment(assessmentId);
         return ResponseEntity.ok(response);
     }
@@ -40,7 +50,11 @@ public class AssessmentController {
     @Operation(summary = "Evaluate assessment answers", description = "Scoring is performed deterministically against stored questions")
     public ResponseEntity<AssessmentEvaluateResponse> evaluateAssessment(
             @PathVariable String assessmentId,
-            @Valid @RequestBody AssessmentEvaluateAppRequest request) {
+            @Valid @RequestBody AssessmentEvaluateAppRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.parseAndVerifyJwt(authHeader);
+        com.karmalearn.entity.AssessmentSession session = assessmentService.getAssessmentSession(assessmentId);
+        authService.validateLearnerAccess(authHeader, session.getLearnerId());
         AssessmentEvaluateResponse response = assessmentService.evaluateAssessment(assessmentId, request);
         return ResponseEntity.ok(response);
     }
@@ -48,7 +62,9 @@ public class AssessmentController {
     @GetMapping("/learner/{learnerId}")
     @Operation(summary = "Get assessment history by learner", description = "Retrieves all previous assessment sessions for a specific learner")
     public ResponseEntity<java.util.List<com.karmalearn.dto.assessment.AssessmentHistoryDto>> getLearnerAssessmentHistory(
-            @PathVariable String learnerId) {
+            @PathVariable String learnerId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateLearnerAccess(authHeader, learnerId);
         java.util.List<com.karmalearn.dto.assessment.AssessmentHistoryDto> history = assessmentService.getLearnerAssessmentHistory(learnerId);
         return ResponseEntity.ok(history);
     }

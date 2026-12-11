@@ -10,7 +10,7 @@ import com.karmalearn.dto.document.CompetencyMappingDto;
 import com.karmalearn.dto.quiz.*;
 import com.karmalearn.entity.DocumentRecord;
 import com.karmalearn.entity.QuizSession;
-import com.karmalearn.exception.AuthenticationException;
+import com.karmalearn.exception.ForbiddenException;
 import com.karmalearn.exception.ResourceNotFoundException;
 import com.karmalearn.repository.DocumentRecordRepository;
 import com.karmalearn.repository.LearnerRepository;
@@ -85,7 +85,7 @@ public class QuizService {
             DocumentRecord docRecord = docOpt.get();
             if (docRecord.getLearnerId() != null && !docRecord.getLearnerId().isBlank()
                     && !docRecord.getLearnerId().equalsIgnoreCase(request.getLearnerId())) {
-                throw new AuthenticationException("Unauthorized: document '" + request.getDocumentId() + "' belongs to another learner");
+                throw new ForbiddenException("Forbidden: document '" + request.getDocumentId() + "' belongs to another learner");
             }
             validateDocumentQuizConsistency(docRecord, request.getTopic(), request.getCompetency());
         }
@@ -190,7 +190,7 @@ public class QuizService {
         if (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank()
                 && session.getLearnerId() != null && !session.getLearnerId().isBlank()
                 && !session.getLearnerId().equalsIgnoreCase(request.getLearnerId())) {
-            throw new AuthenticationException("Unauthorized: quiz '" + quizId + "' belongs to another learner");
+            throw new ForbiddenException("Forbidden: quiz '" + quizId + "' belongs to another learner");
         }
 
         String learnerId = (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank())

@@ -3,6 +3,7 @@ package com.karmalearn.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.karmalearn.client.KarmaLearnAiClient;
 import com.karmalearn.dto.learning.*;
+import com.karmalearn.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -29,8 +30,15 @@ class LearningControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private KarmaLearnAiClient aiClient;
+
+    private String tokenFor(String learnerId, String role) {
+        return "Bearer " + authService.generateJwtToken(learnerId, learnerId + "@test.gov.in", role, 3600);
+    }
 
     @Test
     void testRecommendLearningSuccess() throws Exception {
@@ -72,6 +80,7 @@ class LearningControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/learning/recommend")
+                .header("Authorization", tokenFor("LEARNER-ARUN-001", "LEARNER"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -88,6 +97,7 @@ class LearningControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/learning/recommend")
+                .header("Authorization", tokenFor("ADMIN-001", "ADMIN"))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())

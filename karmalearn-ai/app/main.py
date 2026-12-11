@@ -32,13 +32,13 @@ app = FastAPI(
     openapi_url="/openapi.json"
 )
 
-# CORS configuration allowing Spring Boot backend and React frontend
+# CORS configuration allowing Spring Boot backend and React frontend without wildcard+credentials
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=settings.CORS_ORIGINS,
+    allow_credentials=False,
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type", "Accept"],
 )
 
 

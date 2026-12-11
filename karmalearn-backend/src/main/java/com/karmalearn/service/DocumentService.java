@@ -45,17 +45,32 @@ public class DocumentService {
             logger.warn("Failed to serialize document metadata JSON: {}", e.getMessage());
         }
 
-        DocumentRecord record = DocumentRecord.builder()
-                .learnerId(learnerId)
-                .documentId(response.getDocumentId())
-                .filename(response.getFilename() != null ? response.getFilename() : file.getOriginalFilename())
-                .fileType(response.getFileType())
-                .fileSizeBytes(file.getSize())
-                .pageOrSlideCount(response.getPageOrSlideCount())
-                .totalChunks(response.getTotalChunks())
-                .topicsJson(topicsJson)
-                .competencyMappingsJson(mappingsJson)
-                .build();
+        final String finalTopicsJson = topicsJson;
+        final String finalMappingsJson = mappingsJson;
+
+        DocumentRecord record = documentRecordRepository.findByDocumentId(response.getDocumentId())
+                .map(existing -> {
+                    existing.setLearnerId(learnerId);
+                    existing.setFilename(response.getFilename() != null ? response.getFilename() : file.getOriginalFilename());
+                    existing.setFileType(response.getFileType());
+                    existing.setFileSizeBytes(file.getSize());
+                    existing.setPageOrSlideCount(response.getPageOrSlideCount());
+                    existing.setTotalChunks(response.getTotalChunks());
+                    existing.setTopicsJson(finalTopicsJson);
+                    existing.setCompetencyMappingsJson(finalMappingsJson);
+                    return existing;
+                })
+                .orElseGet(() -> DocumentRecord.builder()
+                        .learnerId(learnerId)
+                        .documentId(response.getDocumentId())
+                        .filename(response.getFilename() != null ? response.getFilename() : file.getOriginalFilename())
+                        .fileType(response.getFileType())
+                        .fileSizeBytes(file.getSize())
+                        .pageOrSlideCount(response.getPageOrSlideCount())
+                        .totalChunks(response.getTotalChunks())
+                        .topicsJson(finalTopicsJson)
+                        .competencyMappingsJson(finalMappingsJson)
+                        .build());
 
         documentRecordRepository.save(record);
 

@@ -55,7 +55,13 @@ export default function KarmaLearnApp() {
         setLearner(me);
         setLearnerId(me.learnerId);
         setLoggedIn(true);
-        await loadLearnerCompetencies(me.learnerId);
+        if (me.role === "ADMIN") {
+          setRole("admin");
+          setScreen("admin");
+        } else {
+          setRole("learner");
+          await loadLearnerCompetencies(me.learnerId);
+        }
       } else {
         handleLogout();
       }
@@ -122,7 +128,11 @@ export default function KarmaLearnApp() {
     await loadLearnerCompetencies(authResponse.learnerId);
   };
 
-  const handleAdminLogin = () => {
+  const handleAdminLogin = (authResponse) => {
+    if (authResponse) {
+      setLearner(authResponse);
+      setLearnerId(authResponse.learnerId || "ADMIN-001");
+    }
     setRole("admin");
     setScreen("admin");
     setLoggedIn(true);

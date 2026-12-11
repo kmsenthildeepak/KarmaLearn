@@ -3,6 +3,7 @@ package com.karmalearn.controller;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.karmalearn.client.KarmaLearnAiClient;
 import com.karmalearn.dto.learner.LearnerCreateRequest;
+import com.karmalearn.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -25,12 +26,24 @@ class LearnerControllerTest {
     @Autowired
     private ObjectMapper objectMapper;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private KarmaLearnAiClient aiClient;
 
+    private String learnerToken() {
+        return "Bearer " + authService.generateJwtToken("LEARNER-ARUN-001", "arun@gmail.com", "LEARNER", 3600);
+    }
+
+    private String adminToken() {
+        return "Bearer " + authService.generateJwtToken("ADMIN-001", "admin@karmalearn.gov.in", "ADMIN", 3600);
+    }
+
     @Test
     void testGetLearnerSuccess() throws Exception {
-        mockMvc.perform(get("/api/learners/LEARNER-ARUN-001"))
+        mockMvc.perform(get("/api/learners/LEARNER-ARUN-001")
+                        .header("Authorization", learnerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.learnerId").value("LEARNER-ARUN-001"))
                 .andExpect(jsonPath("$.name").value("Arun Kumar"))
@@ -40,7 +53,8 @@ class LearnerControllerTest {
 
     @Test
     void testGetLearnerNotFound() throws Exception {
-        mockMvc.perform(get("/api/learners/NON-EXISTENT"))
+        mockMvc.perform(get("/api/learners/NON-EXISTENT")
+                        .header("Authorization", adminToken()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -56,6 +70,7 @@ class LearnerControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/learners")
+                .header("Authorization", adminToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isCreated())
@@ -65,7 +80,8 @@ class LearnerControllerTest {
 
     @Test
     void testGetLearnerCompetencies() throws Exception {
-        mockMvc.perform(get("/api/learners/LEARNER-ARUN-001/competencies"))
+        mockMvc.perform(get("/api/learners/LEARNER-ARUN-001/competencies")
+                        .header("Authorization", learnerToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$[?(@.competency == 'Statistical Analysis')].score").value(72.0));

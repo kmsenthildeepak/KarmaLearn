@@ -104,11 +104,63 @@ public class AssessmentService {
     }
 
     @Transactional(readOnly = true)
+    public AssessmentSession getAssessmentSession(String assessmentId) {
+        return assessmentSessionRepository.findByAssessmentId(assessmentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Assessment session not found with ID: " + assessmentId));
+    }
+
+    @Transactional(readOnly = true)
     public AssessmentResponse getAssessment(String assessmentId) {
-        assessmentSessionRepository.findByAssessmentId(assessmentId)
+        AssessmentSession session = assessmentSessionRepository.findByAssessmentId(assessmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment session not found with ID: " + assessmentId));
 
-        return aiClient.getAssessment(assessmentId);
+        try {
+            return aiClient.getAssessment(assessmentId);
+        } catch (com.karmalearn.exception.AiServiceException ex) {
+            logger.warn("AI store lookup failed for assessment {} ({}); reconstructing from persisted DB questions.", assessmentId, ex.getMessage());
+            List<AssessmentQuestionDto> dbQuestions = loadPersistedQuestionDtos(assessmentId);
+            Map<String, Map<String, Integer>> bp = new java.util.HashMap<>();
+            if (session.getBlueprintJson() != null && !session.getBlueprintJson().isBlank()) {
+                try {
+                    bp = objectMapper.readValue(session.getBlueprintJson(), new com.fasterxml.jackson.core.type.TypeReference<Map<String, Map<String, Integer>>>() {});
+                } catch (Exception ignored) {
+                }
+            }
+            return AssessmentResponse.builder()
+                    .assessmentId(session.getAssessmentId())
+                    .role(session.getRole())
+                    .department(session.getDepartment())
+                    .blueprint(bp)
+                    .totalQuestions(session.getTotalQuestions() != null ? session.getTotalQuestions() : dbQuestions.size())
+                    .questions(dbQuestions)
+                    .build();
+        }
+    }
+
+    private List<AssessmentQuestionDto> loadPersistedQuestionDtos(String assessmentId) {
+        List<AssessmentQuestion> persisted = assessmentQuestionRepository.findByAssessmentId(assessmentId);
+        List<AssessmentQuestionDto> dtos = new java.util.ArrayList<>();
+        for (AssessmentQuestion pq : persisted) {
+            List<String> opts = List.of();
+            if (pq.getOptionsJson() != null && !pq.getOptionsJson().isBlank()) {
+                try {
+                    opts = objectMapper.readValue(pq.getOptionsJson(), new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {});
+                } catch (Exception ignored) {
+                }
+            }
+            dtos.add(AssessmentQuestionDto.builder()
+                    .questionId(pq.getQuestionId())
+                    .question(pq.getQuestionText())
+                    .options(opts)
+                    .correctOption(pq.getCorrectOption())
+                    .competency(pq.getCompetency())
+                    .subcompetency(pq.getCompetency())
+                    .difficulty(pq.getDifficulty())
+                    .weight(1.0)
+                    .explanation("Evaluated against stored assessment question.")
+                    .build());
+        }
+        return dtos;
     }
 
     @Transactional(readOnly = true)
@@ -133,12 +185,37 @@ public class AssessmentService {
         AssessmentSession session = assessmentSessionRepository.findByAssessmentId(assessmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Assessment session not found with ID: " + assessmentId));
 
+        if ("EVALUATED".equalsIgnoreCase(session.getStatus())) {
+            throw new IllegalArgumentException(
+                    "Assessment '" + assessmentId + "' has already been evaluated. Please start a new assessment attempt."
+            );
+        }
+
+        List<AssessmentQuestionDto> cachedQuestions = loadPersistedQuestionDtos(assessmentId);
         AssessmentEvaluateAiRequest aiRequest = AssessmentEvaluateAiRequest.builder()
                 .assessmentId(assessmentId)
                 .answers(request.getAnswers())
+                .questions(cachedQuestions.isEmpty() ? null : cachedQuestions)
                 .build();
 
         AssessmentEvaluateResponse evalResponse = aiClient.evaluateAssessment(aiRequest);
+
+        // Ensure question text & options are populated on question_results for result breakdown UI
+        if (evalResponse.getQuestionResults() != null && !cachedQuestions.isEmpty()) {
+            Map<String, AssessmentQuestionDto> qMap = cachedQuestions.stream()
+                    .collect(Collectors.toMap(AssessmentQuestionDto::getQuestionId, q -> q, (a, b) -> a));
+            for (QuestionResultDto qr : evalResponse.getQuestionResults()) {
+                AssessmentQuestionDto pq = qMap.get(qr.getQuestionId());
+                if (pq != null) {
+                    if (qr.getQuestion() == null || qr.getQuestion().isBlank()) {
+                        qr.setQuestion(pq.getQuestion());
+                    }
+                    if (qr.getOptions() == null || qr.getOptions().isEmpty()) {
+                        qr.setOptions(pq.getOptions());
+                    }
+                }
+            }
+        }
 
         session.setStatus("EVALUATED");
         session.setScore(evalResponse.getTotalScore());
@@ -178,33 +255,16 @@ public class AssessmentService {
             }
         }
 
-        // Persist evaluated competency scores to DB
+        // Persist evaluated competency scores to DB using safe deduplicated upsert
         Map<String, Double> competencyScores = evalResponse.getCompetencyScores();
         if (competencyScores != null && !competencyScores.isEmpty()) {
             for (Map.Entry<String, Double> entry : competencyScores.entrySet()) {
-                String comp = entry.getKey();
-                Double newScore = entry.getValue();
-
-                CompetencyProfile profile = competencyProfileRepository
-                        .findByLearnerIdAndCompetency(session.getLearnerId(), comp)
-                        .orElse(CompetencyProfile.builder()
-                                .learnerId(session.getLearnerId())
-                                .competency(comp)
-                                .build());
-
-                Double prevScore = profile.getScore() != null ? profile.getScore() : 0.0;
-                profile.setScore(newScore);
-                competencyProfileRepository.save(profile);
-
-                CompetencyHistory history = CompetencyHistory.builder()
-                        .learnerId(session.getLearnerId())
-                        .competency(comp)
-                        .previousScore(prevScore)
-                        .newScore(newScore)
-                        .source("BASELINE_ASSESSMENT")
-                        .timestamp(LocalDateTime.now())
-                        .build();
-                competencyHistoryRepository.save(history);
+                learnerService.updateLearnerCompetency(
+                        session.getLearnerId(),
+                        entry.getKey(),
+                        entry.getValue(),
+                        "BASELINE_ASSESSMENT"
+                );
             }
         }
 

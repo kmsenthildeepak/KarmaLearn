@@ -86,6 +86,8 @@ class ScoringService:
             results.append(
                 QuestionResult(
                     question_id=q.question_id,
+                    question=q.question,
+                    options=list(q.options),
                     competency=q.competency,
                     subcompetency=q.subcompetency,
                     difficulty=q.difficulty,

@@ -157,3 +157,31 @@ def test_topics_derived_from_actual_content_not_hardcoded(tmp_path):
     assert "bar charts" not in detected_topics_lower
     assert "pie charts" not in detected_topics_lower
 
+
+def test_competency_mapping_avoids_spurious_sampling_or_communication_on_networking_and_unrelated(tmp_path):
+    """Networking docs map to Computer Networks without Sampling/Communication leakage; unrelated docs stay empty."""
+    import docx
+
+    net_docx = tmp_path / "network_subnet.docx"
+    doc = docx.Document()
+    doc.add_heading("Unit IV: Transport Layer and Data Communication", level=1)
+    doc.add_paragraph("TCP and UDP handle process-to-process communication across IPv4 hosts.")
+    doc.add_paragraph("CIDR subnetting splits an IPv4 address size of 32 bits using a subnet mask.")
+    doc.save(str(net_docx))
+
+    ds = DocumentService()
+    analysis, _ = ds.process_document(net_docx)
+    mapped_comps = [m.competency for m in analysis.competency_mappings]
+    assert "Computer Networks" in mapped_comps
+    assert "Sampling" not in mapped_comps
+    assert "Communication" not in mapped_comps
+
+    unrelated_docx = tmp_path / "cooking_recipe.docx"
+    doc2 = docx.Document()
+    doc2.add_heading("Culinary Baking Guide", level=1)
+    doc2.add_paragraph("Preheat the oven and measure flour size evenly before folding the batter.")
+    doc2.save(str(unrelated_docx))
+
+    analysis2, _ = ds.process_document(unrelated_docx)
+    assert analysis2.competency_mappings == []
+

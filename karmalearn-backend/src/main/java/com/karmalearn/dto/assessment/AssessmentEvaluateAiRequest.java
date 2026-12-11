@@ -2,6 +2,7 @@ package com.karmalearn.dto.assessment;
 
 import com.fasterxml.jackson.annotation.JsonProperty;
 import lombok.*;
+import java.util.List;
 import java.util.Map;
 
 @Getter
@@ -15,4 +16,6 @@ public class AssessmentEvaluateAiRequest {
     private String assessmentId;
 
     private Map<String, Integer> answers;
+
+    private List<AssessmentQuestionDto> questions;
 }

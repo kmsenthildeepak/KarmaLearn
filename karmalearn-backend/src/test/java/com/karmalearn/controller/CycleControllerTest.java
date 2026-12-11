@@ -9,6 +9,7 @@ import com.karmalearn.entity.CompetencyProfile;
 import com.karmalearn.entity.LearningCycle;
 import com.karmalearn.repository.CompetencyProfileRepository;
 import com.karmalearn.repository.LearningCycleRepository;
+import com.karmalearn.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -42,8 +43,15 @@ class CycleControllerTest {
     @Autowired
     private CompetencyProfileRepository competencyProfileRepository;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private KarmaLearnAiClient aiClient;
+
+    private String arunToken() {
+        return "Bearer " + authService.generateJwtToken("LEARNER-ARUN-001", "arun@gmail.com", "LEARNER", 3600);
+    }
 
     @Test
     void testRunCycleSuccess() throws Exception {
@@ -79,6 +87,7 @@ class CycleControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/learning/cycle")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -103,7 +112,8 @@ class CycleControllerTest {
                 .build();
         learningCycleRepository.save(cycle);
 
-        mockMvc.perform(get("/api/learning/cycle/CYCLE-GET-001"))
+        mockMvc.perform(get("/api/learning/cycle/CYCLE-GET-001")
+                        .header("Authorization", arunToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cycleId").value("CYCLE-GET-001"))
                 .andExpect(jsonPath("$.cycleStatus").value("completed"));
@@ -111,7 +121,8 @@ class CycleControllerTest {
 
     @Test
     void testGetCycleNotFound() throws Exception {
-        mockMvc.perform(get("/api/learning/cycle/CYCLE-NON-EXISTENT"))
+        mockMvc.perform(get("/api/learning/cycle/CYCLE-NON-EXISTENT")
+                        .header("Authorization", arunToken()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -142,6 +153,7 @@ class CycleControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/learning/cycle")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -175,6 +187,7 @@ class CycleControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/learning/cycle")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())

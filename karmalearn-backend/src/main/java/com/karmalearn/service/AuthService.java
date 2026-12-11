@@ -1,18 +1,31 @@
 package com.karmalearn.service;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.karmalearn.dto.auth.LoginRequest;
 import com.karmalearn.dto.auth.LoginResponse;
+import com.karmalearn.dto.auth.RegisterRequest;
 import com.karmalearn.entity.Learner;
 import com.karmalearn.exception.AuthenticationException;
+import com.karmalearn.exception.ForbiddenException;
 import com.karmalearn.repository.LearnerRepository;
+import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.core.env.Environment;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
-import java.util.Map;
-import java.util.UUID;
+import javax.crypto.Mac;
+import javax.crypto.spec.SecretKeySpec;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Instant;
+import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
 @Service
@@ -20,19 +33,184 @@ import java.util.concurrent.ConcurrentHashMap;
 public class AuthService {
 
     private static final Logger logger = LoggerFactory.getLogger(AuthService.class);
+    private static final Base64.Encoder B64_URL_ENC = Base64.getUrlEncoder().withoutPadding();
+    private static final Base64.Decoder B64_URL_DEC = Base64.getUrlDecoder();
 
     private final LearnerRepository learnerRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ObjectMapper objectMapper;
+    private final Environment environment;
 
-    // In-memory token store for prototype session management
-    private final Map<String, String> activeSessions = new ConcurrentHashMap<>();
+    @Value("${spring.datasource.url:}")
+    private String datasourceUrl;
+
+    @Value("${karmalearn.security.require-secrets:false}")
+    private boolean requireSecrets;
+
+    @Value("${karmalearn.jwt.secret:}")
+    private String configuredJwtSecret;
+
+    @Value("${karmalearn.jwt.expiration-seconds:86400}")
+    private long jwtExpirationSeconds;
+
+    @Value("${karmalearn.admin.username:admin@karmalearn.gov.in}")
+    private String adminUsername;
+
+    @Value("${karmalearn.admin.password:}")
+    private String adminPassword;
+
+    @PostConstruct
+    public void validateProductionConfiguration() {
+        boolean isRender = "true".equalsIgnoreCase(environment.getProperty("RENDER", "false"));
+        validateConfiguration(isRender || requireSecrets, datasourceUrl, configuredJwtSecret, adminPassword);
+    }
+
+    public static void validateConfiguration(
+            boolean enforceStrict,
+            String dbUrl,
+            String jwtSecret,
+            String adminPwd) {
+        boolean isRemoteDb = dbUrl != null && !dbUrl.isBlank()
+                && !dbUrl.contains("localhost")
+                && !dbUrl.contains("127.0.0.1")
+                && !dbUrl.contains(":h2:");
+        if (enforceStrict || isRemoteDb) {
+            if (jwtSecret == null || jwtSecret.isBlank() || jwtSecret.trim().length() < 32) {
+                throw new IllegalStateException(
+                        "Production startup aborted: KARMALEARN_JWT_SECRET must be set with at least 32 characters."
+                );
+            }
+            if (adminPwd == null || adminPwd.isBlank() || adminPwd.trim().length() < 8) {
+                throw new IllegalStateException(
+                        "Production startup aborted: KARMALEARN_ADMIN_PASSWORD must be set with at least 8 characters."
+                );
+            }
+            if (isRemoteDb && dbUrl.toLowerCase(Locale.ROOT).contains("usessl=false")) {
+                throw new IllegalStateException(
+                        "Production startup aborted: TLS (useSSL=false) cannot be disabled for remote database connections."
+                );
+            }
+        }
+    }
+
+    // Fallback ephemeral process key only when KARMALEARN_JWT_SECRET env var is unset locally
+    private volatile byte[] fallbackKeyBytes;
+
+    // Track explicitly logged-out tokens until their natural expiration timestamp
+    private final Map<String, Long> revokedTokens = new ConcurrentHashMap<>();
+
+    public record JwtClaims(String learnerId, String username, String accountRole, long expiresAtEpochSec) {}
+
+    private byte[] getSigningKeyBytes() {
+        if (configuredJwtSecret != null && !configuredJwtSecret.isBlank()) {
+            try {
+                MessageDigest digest = MessageDigest.getInstance("SHA-256");
+                return digest.digest(configuredJwtSecret.getBytes(StandardCharsets.UTF_8));
+            } catch (Exception e) {
+                throw new IllegalStateException("Unable to derive JWT signing key", e);
+            }
+        }
+        if (fallbackKeyBytes == null) {
+            synchronized (this) {
+                if (fallbackKeyBytes == null) {
+                    byte[] random = new byte[32];
+                    new java.security.SecureRandom().nextBytes(random);
+                    fallbackKeyBytes = random;
+                    logger.warn("KARMALEARN_JWT_SECRET not set; initialized ephemeral JVM-scoped JWT signing key for this instance.");
+                }
+            }
+        }
+        return fallbackKeyBytes;
+    }
+
+    public String generateJwtToken(String learnerId, String username, String accountRole, long ttlSeconds) {
+        long now = Instant.now().getEpochSecond();
+        long exp = now + ttlSeconds;
+        try {
+            String headerJson = "{\"alg\":\"HS256\",\"typ\":\"JWT\"}";
+            Map<String, Object> payload = new LinkedHashMap<>();
+            payload.put("sub", learnerId);
+            payload.put("username", username);
+            payload.put("accountRole", accountRole);
+            payload.put("iat", now);
+            payload.put("exp", exp);
+            String payloadJson = objectMapper.writeValueAsString(payload);
+
+            String encodedHeader = B64_URL_ENC.encodeToString(headerJson.getBytes(StandardCharsets.UTF_8));
+            String encodedPayload = B64_URL_ENC.encodeToString(payloadJson.getBytes(StandardCharsets.UTF_8));
+            String signingInput = encodedHeader + "." + encodedPayload;
+            String signature = signHmacSha256(signingInput);
+            return signingInput + "." + signature;
+        } catch (Exception e) {
+            throw new IllegalStateException("Failed to generate JWT token", e);
+        }
+    }
+
+    private String signHmacSha256(String data) throws Exception {
+        Mac mac = Mac.getInstance("HmacSHA256");
+        SecretKeySpec keySpec = new SecretKeySpec(getSigningKeyBytes(), "HmacSHA256");
+        mac.init(keySpec);
+        byte[] sigBytes = mac.doFinal(data.getBytes(StandardCharsets.UTF_8));
+        return B64_URL_ENC.encodeToString(sigBytes);
+    }
+
+    public JwtClaims parseAndVerifyJwt(String authHeader) {
+        if (authHeader == null || authHeader.isBlank()) {
+            throw new AuthenticationException("Missing authorization token");
+        }
+        String token = authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : authHeader.trim();
+        if (token.isBlank()) {
+            throw new AuthenticationException("Missing authorization token");
+        }
+        pruneExpiredRevocations();
+        if (revokedTokens.containsKey(token)) {
+            throw new AuthenticationException("Session token has been logged out");
+        }
+
+        String[] parts = token.split("\\.");
+        if (parts.length != 3) {
+            throw new AuthenticationException("Invalid session token format");
+        }
+
+        try {
+            String signingInput = parts[0] + "." + parts[1];
+            String expectedSig = signHmacSha256(signingInput);
+            if (!MessageDigest.isEqual(
+                    expectedSig.getBytes(StandardCharsets.UTF_8),
+                    parts[2].getBytes(StandardCharsets.UTF_8))) {
+                throw new AuthenticationException("Invalid session token signature");
+            }
+
+            byte[] payloadBytes = B64_URL_DEC.decode(parts[1]);
+            JsonNode claims = objectMapper.readTree(payloadBytes);
+            String sub = claims.path("sub").asText("");
+            String username = claims.path("username").asText("");
+            String accountRole = claims.path("accountRole").asText("LEARNER");
+            long exp = claims.path("exp").asLong(0);
+
+            if (sub.isBlank() || exp <= Instant.now().getEpochSecond()) {
+                throw new AuthenticationException("Session token expired");
+            }
+            return new JwtClaims(sub, username, accountRole, exp);
+        } catch (AuthenticationException ae) {
+            throw ae;
+        } catch (Exception e) {
+            throw new AuthenticationException("Invalid or corrupted session token");
+        }
+    }
+
+    private void pruneExpiredRevocations() {
+        long now = Instant.now().getEpochSecond();
+        revokedTokens.entrySet().removeIf(e -> e.getValue() <= now);
+    }
 
     public LoginResponse login(LoginRequest request) {
         if (request.getUsername() == null || request.getPassword() == null) {
             throw new AuthenticationException("Invalid username or password");
         }
 
-        Learner learner = learnerRepository.findByUsername(request.getUsername().trim())
+        String normalizedUsername = request.getUsername().trim().toLowerCase(Locale.ROOT);
+        Learner learner = learnerRepository.findByUsername(normalizedUsername)
                 .orElseThrow(() -> new AuthenticationException("Invalid username or password"));
 
         if (learner.getPasswordHash() == null ||
@@ -40,9 +218,7 @@ public class AuthService {
             throw new AuthenticationException("Invalid username or password");
         }
 
-        String token = UUID.randomUUID().toString();
-        activeSessions.put(token, learner.getLearnerId());
-
+        String token = generateJwtToken(learner.getLearnerId(), learner.getUsername(), "LEARNER", jwtExpirationSeconds);
         logger.info("User {} logged in successfully. LearnerId: {}", learner.getUsername(), learner.getLearnerId());
 
         return LoginResponse.builder()
@@ -60,40 +236,138 @@ public class AuthService {
                 .build();
     }
 
-    public void logout(String token) {
-        if (token != null) {
-            String cleanToken = token.startsWith("Bearer ") ? token.substring(7) : token;
-            activeSessions.remove(cleanToken);
+    public LoginResponse adminLogin(LoginRequest request) {
+        if (request.getUsername() == null || request.getPassword() == null || adminPassword == null || adminPassword.isBlank()) {
+            throw new AuthenticationException("Invalid admin credentials");
+        }
+        String normalized = request.getUsername().trim().toLowerCase(Locale.ROOT);
+        if (!normalized.equalsIgnoreCase(adminUsername.trim()) || !constantTimeEquals(request.getPassword(), adminPassword)) {
+            throw new AuthenticationException("Invalid admin credentials");
+        }
+        String token = generateJwtToken("ADMIN-001", normalized, "ADMIN", jwtExpirationSeconds);
+        return LoginResponse.builder()
+                .authenticated(true)
+                .token(token)
+                .learnerId("ADMIN-001")
+                .name("MoSPI Cadre Administrator")
+                .username(normalized)
+                .role("ADMIN")
+                .designation("System Administrator")
+                .department("MoSPI Capacity Building Cell")
+                .experienceYears(10)
+                .profileCompleted(true)
+                .assessmentCompleted(true)
+                .build();
+    }
+
+    @Transactional
+    public LoginResponse register(RegisterRequest request) {
+        String normalizedUsername = request.getUsername().trim().toLowerCase(Locale.ROOT);
+        if (learnerRepository.existsByUsername(normalizedUsername)) {
+            throw new DataIntegrityViolationException("An account with email '" + normalizedUsername + "' already exists.");
+        }
+
+        String learnerId = "LEARNER-" + UUID.randomUUID().toString().replace("-", "").substring(0, 8).toUpperCase(Locale.ROOT);
+        boolean hasRoleDetails = request.getRole() != null && !request.getRole().isBlank()
+                && request.getDesignation() != null && !request.getDesignation().isBlank()
+                && request.getDepartment() != null && !request.getDepartment().isBlank();
+
+        Learner learner = Learner.builder()
+                .learnerId(learnerId)
+                .name(request.getName().trim())
+                .username(normalizedUsername)
+                .passwordHash(passwordEncoder.encode(request.getPassword()))
+                .role(hasRoleDetails ? request.getRole().trim() : "Statistical Officer")
+                .designation(request.getDesignation() != null && !request.getDesignation().isBlank()
+                        ? request.getDesignation().trim()
+                        : "Statistical Officer")
+                .department(request.getDepartment() != null && !request.getDepartment().isBlank()
+                        ? request.getDepartment().trim()
+                        : "Official Statistics")
+                .experienceYears(request.getExperienceYears() != null ? request.getExperienceYears() : 0)
+                .profileCompleted(hasRoleDetails)
+                .assessmentCompleted(false)
+                .build();
+
+        learnerRepository.save(learner);
+
+        String token = generateJwtToken(learner.getLearnerId(), learner.getUsername(), "LEARNER", jwtExpirationSeconds);
+        logger.info("Registered new learner '{}' ({})", learner.getUsername(), learner.getLearnerId());
+
+        return LoginResponse.builder()
+                .authenticated(true)
+                .token(token)
+                .learnerId(learner.getLearnerId())
+                .name(learner.getName())
+                .username(learner.getUsername())
+                .role(learner.getRole())
+                .designation(learner.getDesignation())
+                .department(learner.getDepartment())
+                .experienceYears(learner.getExperienceYears())
+                .profileCompleted(Boolean.TRUE.equals(learner.getProfileCompleted()))
+                .assessmentCompleted(false)
+                .build();
+    }
+
+    public void logout(String authHeader) {
+        if (authHeader != null && !authHeader.isBlank()) {
+            String cleanToken = authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : authHeader.trim();
+            if (!cleanToken.isBlank()) {
+                long exp = Instant.now().getEpochSecond() + jwtExpirationSeconds;
+                revokedTokens.put(cleanToken, exp);
+            }
         }
     }
 
     public Learner getAuthenticatedLearner(String authHeader) {
-        String learnerId = resolveLearnerId(authHeader);
-        return learnerRepository.findByLearnerId(learnerId)
+        JwtClaims claims = parseAndVerifyJwt(authHeader);
+        if ("ADMIN".equalsIgnoreCase(claims.accountRole())) {
+            return Learner.builder()
+                    .learnerId(claims.learnerId())
+                    .name("MoSPI Cadre Administrator")
+                    .username(claims.username())
+                    .role("ADMIN")
+                    .designation("System Administrator")
+                    .department("MoSPI Capacity Building Cell")
+                    .experienceYears(10)
+                    .profileCompleted(true)
+                    .assessmentCompleted(true)
+                    .build();
+        }
+        return learnerRepository.findByLearnerId(claims.learnerId())
                 .orElseThrow(() -> new AuthenticationException("Learner account not found"));
     }
 
     public String resolveLearnerId(String authHeader) {
-        if (authHeader == null || authHeader.isBlank()) {
-            throw new AuthenticationException("Missing authorization token");
+        return parseAndVerifyJwt(authHeader).learnerId();
+    }
+
+    private boolean constantTimeEquals(String provided, String expected) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] a = digest.digest(provided.getBytes(StandardCharsets.UTF_8));
+            byte[] b = digest.digest(expected.getBytes(StandardCharsets.UTF_8));
+            return MessageDigest.isEqual(a, b);
+        } catch (Exception e) {
+            return false;
         }
-        String token = authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : authHeader.trim();
-        String learnerId = activeSessions.get(token);
-        if (learnerId == null) {
-            throw new AuthenticationException("Invalid or expired session token");
-        }
-        return learnerId;
     }
 
     public void validateLearnerAccess(String authHeader, String requestedLearnerId) {
-        if (authHeader == null || authHeader.isBlank()) {
-            // In development / demo mode or tests where header might be omitted, permit if no token passed,
-            // but if header IS passed, strictly enforce match.
+        JwtClaims claims = parseAndVerifyJwt(authHeader);
+        if ("ADMIN".equalsIgnoreCase(claims.accountRole())) {
             return;
         }
-        String sessionLearnerId = resolveLearnerId(authHeader);
-        if (!sessionLearnerId.equalsIgnoreCase(requestedLearnerId)) {
-            throw new AuthenticationException("Unauthorized access to another learner's profile");
+        if (requestedLearnerId == null || requestedLearnerId.isBlank()
+                || !claims.learnerId().equalsIgnoreCase(requestedLearnerId)) {
+            throw new ForbiddenException("Forbidden: unauthorized access to another learner's profile or records");
+        }
+    }
+
+    public void validateAdminAccess(String authHeader) {
+        JwtClaims claims = parseAndVerifyJwt(authHeader);
+        if (!"ADMIN".equalsIgnoreCase(claims.accountRole())) {
+            throw new ForbiddenException("Forbidden: administrator role required for this endpoint");
         }
     }
 }

@@ -38,8 +38,11 @@ public class LearnerController {
     }
 
     @PostMapping
-    @Operation(summary = "Create a new learner", description = "Registers a new civil service learner with baseline parameters")
-    public ResponseEntity<LearnerResponse> createLearner(@Valid @RequestBody LearnerCreateRequest request) {
+    @Operation(summary = "Create a new learner", description = "Registers a new civil service learner with baseline parameters (Admin only)")
+    public ResponseEntity<LearnerResponse> createLearner(
+            @Valid @RequestBody LearnerCreateRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateAdminAccess(authHeader);
         LearnerResponse response = learnerService.createLearner(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }

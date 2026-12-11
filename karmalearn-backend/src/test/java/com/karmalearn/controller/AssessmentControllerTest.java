@@ -6,6 +6,7 @@ import com.karmalearn.dto.assessment.*;
 import com.karmalearn.entity.AssessmentSession;
 import com.karmalearn.exception.AiServiceException;
 import com.karmalearn.repository.AssessmentSessionRepository;
+import com.karmalearn.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -37,8 +38,15 @@ class AssessmentControllerTest {
     @Autowired
     private AssessmentSessionRepository assessmentSessionRepository;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private KarmaLearnAiClient aiClient;
+
+    private String arunToken() {
+        return "Bearer " + authService.generateJwtToken("LEARNER-ARUN-001", "arun@gmail.com", "LEARNER", 3600);
+    }
 
     @Test
     void testGenerateAssessmentSuccess() throws Exception {
@@ -68,6 +76,7 @@ class AssessmentControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/assessments/generate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -97,14 +106,16 @@ class AssessmentControllerTest {
 
         when(aiClient.getAssessment("ASM-GET-001")).thenReturn(mockResponse);
 
-        mockMvc.perform(get("/api/assessments/ASM-GET-001"))
+        mockMvc.perform(get("/api/assessments/ASM-GET-001")
+                        .header("Authorization", arunToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.assessment_id").value("ASM-GET-001"));
     }
 
     @Test
     void testGetAssessmentNotFound() throws Exception {
-        mockMvc.perform(get("/api/assessments/ASM-NON-EXISTENT"))
+        mockMvc.perform(get("/api/assessments/ASM-NON-EXISTENT")
+                        .header("Authorization", arunToken()))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
@@ -150,6 +161,7 @@ class AssessmentControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/assessments/ASM-EVAL-001/evaluate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -157,6 +169,9 @@ class AssessmentControllerTest {
                 .andExpect(jsonPath("$.total_score").value(1.0))
                 .andExpect(jsonPath("$.accuracy_percent").value(50.0));
     }
+
+    @Autowired
+    private com.karmalearn.repository.AssessmentQuestionRepository assessmentQuestionRepository;
 
     @Test
     void testGenerateAssessmentAiError() throws Exception {
@@ -168,10 +183,67 @@ class AssessmentControllerTest {
                 .build();
 
         mockMvc.perform(post("/api/assessments/generate")
+                .header("Authorization", arunToken())
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value(503))
                 .andExpect(jsonPath("$.message").value("KarmaLearn AI service unavailable"));
+    }
+
+    @Test
+    void testGetAssessmentReconstructsFromDbWhenAiStoreColdRestarted() throws Exception {
+        AssessmentSession session = AssessmentSession.builder()
+                .assessmentId("ASM-COLD-001")
+                .learnerId("LEARNER-ARUN-001")
+                .role("Statistical Officer")
+                .department("Official Statistics")
+                .totalQuestions(1)
+                .status("GENERATED")
+                .build();
+        assessmentSessionRepository.save(session);
+
+        assessmentQuestionRepository.save(com.karmalearn.entity.AssessmentQuestion.builder()
+                .assessmentId("ASM-COLD-001")
+                .questionId("Q-COLD-01")
+                .questionText("Which chart starts at a zero baseline?")
+                .optionsJson("[\"Bar chart\",\"Scatter plot\",\"Pie chart\",\"Heatmap\"]")
+                .correctOption(0)
+                .competency("Data Visualization")
+                .difficulty("easy")
+                .build());
+
+        when(aiClient.getAssessment("ASM-COLD-001"))
+                .thenThrow(new AiServiceException("Assessment 'ASM-COLD-001' not found.", 404));
+
+        mockMvc.perform(get("/api/assessments/ASM-COLD-001")
+                        .header("Authorization", arunToken()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assessment_id").value("ASM-COLD-001"))
+                .andExpect(jsonPath("$.questions[0].question_id").value("Q-COLD-01"))
+                .andExpect(jsonPath("$.questions[0].options[0]").value("Bar chart"));
+    }
+
+    @Test
+    void testDoubleEvaluateAssessmentRejectedWith400() throws Exception {
+        AssessmentSession session = AssessmentSession.builder()
+                .assessmentId("ASM-DUP-001")
+                .learnerId("LEARNER-ARUN-001")
+                .role("Statistical Officer")
+                .department("Official Statistics")
+                .totalQuestions(1)
+                .status("EVALUATED")
+                .build();
+        assessmentSessionRepository.save(session);
+
+        AssessmentEvaluateAppRequest request = AssessmentEvaluateAppRequest.builder()
+                .answers(Map.of("Q1", 0))
+                .build();
+
+        mockMvc.perform(post("/api/assessments/ASM-DUP-001/evaluate")
+                .header("Authorization", arunToken())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
     }
 }

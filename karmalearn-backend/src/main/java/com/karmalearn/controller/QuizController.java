@@ -42,7 +42,10 @@ public class QuizController {
             @PathVariable String quizId,
             @Valid @RequestBody QuizEvaluateAppRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        if (request != null && request.getLearnerId() != null) {
+        authService.parseAndVerifyJwt(authHeader);
+        QuizSession session = quizService.getQuizSession(quizId);
+        authService.validateLearnerAccess(authHeader, session.getLearnerId());
+        if (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank()) {
             authService.validateLearnerAccess(authHeader, request.getLearnerId());
         }
         QuizEvaluateResponse response = quizService.evaluateQuiz(quizId, request);
@@ -51,8 +54,12 @@ public class QuizController {
 
     @GetMapping("/{quizId}")
     @Operation(summary = "Get quiz session", description = "Retrieves stored quiz session metadata, score, and feedback")
-    public ResponseEntity<QuizSession> getQuiz(@PathVariable String quizId) {
+    public ResponseEntity<QuizSession> getQuiz(
+            @PathVariable String quizId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.parseAndVerifyJwt(authHeader);
         QuizSession session = quizService.getQuizSession(quizId);
+        authService.validateLearnerAccess(authHeader, session.getLearnerId());
         return ResponseEntity.ok(session);
     }
 }

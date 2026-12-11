@@ -137,4 +137,77 @@ class AuthControllerTest {
                         .header("Authorization", "Bearer " + loginResp.getToken()))
                 .andExpect(status().isUnauthorized());
     }
+
+    @Autowired
+    private com.karmalearn.service.AuthService authService;
+
+    @Test
+    void testRegisterLearnerSuccessAndDuplicateRejectedWith409() throws Exception {
+        com.karmalearn.dto.auth.RegisterRequest regReq = com.karmalearn.dto.auth.RegisterRequest.builder()
+                .name("Priya Nair")
+                .username("priya.nair@mospi.gov.in")
+                .password("SecurePass@2026")
+                .build();
+
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(regReq)))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.authenticated").value(true))
+                .andExpect(jsonPath("$.username").value("priya.nair@mospi.gov.in"))
+                .andExpect(jsonPath("$.token").isString());
+
+        // Duplicate registration must return 409 Conflict, never 500
+        mockMvc.perform(post("/api/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(regReq)))
+                .andExpect(status().isConflict());
+    }
+
+    @Test
+    void testExpiredJwtRejectedWith401() throws Exception {
+        String expiredToken = authService.generateJwtToken("LEARNER-ARUN-001", "arun@gmail.com", "LEARNER", -10);
+        mockMvc.perform(get("/api/auth/me")
+                        .header("Authorization", "Bearer " + expiredToken))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.message").value("Session token expired"));
+    }
+
+    @Test
+    void testAdminRbacEnforcedOnAdminOverview() throws Exception {
+        // Learner token must fail admin endpoint with 403 Forbidden
+        String learnerJwt = authService.generateJwtToken("LEARNER-ARUN-001", "arun@gmail.com", "LEARNER", 3600);
+        mockMvc.perform(get("/api/admin/overview")
+                        .header("Authorization", "Bearer " + learnerJwt))
+                .andExpect(status().isForbidden());
+
+        // Admin login returns JWT allowing /api/admin/overview
+        LoginRequest adminReq = LoginRequest.builder()
+                .username("admin@karmalearn.gov.in")
+                .password("Demo@123")
+                .build();
+        MvcResult adminLogin = mockMvc.perform(post("/api/auth/admin/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(adminReq)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.role").value("ADMIN"))
+                .andReturn();
+        String adminToken = objectMapper.readTree(adminLogin.getResponse().getContentAsString()).get("token").asText();
+
+        mockMvc.perform(get("/api/admin/overview")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.total_learners").isNumber());
+    }
+
+    @Test
+    void testUnknownRouteAndUnsupportedMethodReturn404And405Not500() throws Exception {
+        mockMvc.perform(get("/api/nonexistent/route"))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.status").value(404));
+
+        mockMvc.perform(get("/api/auth/login"))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.status").value(405));
+    }
 }

@@ -11,6 +11,7 @@ import com.karmalearn.entity.CompetencyProfile;
 import com.karmalearn.entity.Learner;
 import com.karmalearn.repository.CompetencyProfileRepository;
 import com.karmalearn.repository.LearnerRepository;
+import com.karmalearn.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -46,8 +47,15 @@ class LearnerOnboardingTest {
     @Autowired
     private CompetencyProfileRepository competencyProfileRepository;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private KarmaLearnAiClient aiClient;
+
+    private String tokenFor(String learnerId) {
+        return "Bearer " + authService.generateJwtToken(learnerId, learnerId + "@test.gov.in", "LEARNER", 3600);
+    }
 
     @Test
     void testFirstTimeLearnerOnboardingAndZeroBaseline() throws Exception {
@@ -66,6 +74,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/learners/" + learnerId + "/onboarding")
+                        .header("Authorization", tokenFor(learnerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
@@ -85,7 +94,8 @@ class LearnerOnboardingTest {
         assertEquals("Subordinate Statistical Service (SSS)", after.getRole());
 
         // 4. Verify History endpoint
-        mockMvc.perform(get("/api/learners/" + learnerId + "/history"))
+        mockMvc.perform(get("/api/learners/" + learnerId + "/history")
+                        .header("Authorization", tokenFor(learnerId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isArray())
                 .andExpect(jsonPath("$[0].source").value("BASELINE_INITIALIZATION"))
@@ -104,6 +114,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/learners/" + learnerId + "/onboarding")
+                        .header("Authorization", tokenFor(learnerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
@@ -123,6 +134,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/learners/" + learnerId + "/onboarding")
+                        .header("Authorization", tokenFor(learnerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk());
@@ -145,6 +157,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/assessments/generate")
+                        .header("Authorization", tokenFor(learnerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(genReq)))
                 .andExpect(status().isOk());
@@ -169,6 +182,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/assessments/" + assessmentId + "/evaluate")
+                        .header("Authorization", tokenFor(learnerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(evalReq)))
                 .andExpect(status().isOk())
@@ -183,7 +197,8 @@ class LearnerOnboardingTest {
         assertEquals(75.0, pythonProfile.getScore());
 
         // Check history
-        mockMvc.perform(get("/api/learners/" + learnerId + "/history"))
+        mockMvc.perform(get("/api/learners/" + learnerId + "/history")
+                        .header("Authorization", tokenFor(learnerId)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[?(@.source == 'BASELINE_ASSESSMENT')].new_score").isNotEmpty());
     }
@@ -198,6 +213,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/learners/LEARNER-VELMANI-001/onboarding")
+                        .header("Authorization", tokenFor("LEARNER-VELMANI-001"))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(invalidReq)))
                 .andExpect(status().isBadRequest())
@@ -218,6 +234,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/learners/" + learnerId + "/onboarding")
+                        .header("Authorization", tokenFor(learnerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(firstReq)))
                 .andExpect(status().isOk())
@@ -233,6 +250,7 @@ class LearnerOnboardingTest {
                 .build();
 
         mockMvc.perform(post("/api/learners/" + learnerId + "/onboarding")
+                        .header("Authorization", tokenFor(learnerId))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(secondReq)))
                 .andExpect(status().isOk())
@@ -245,5 +263,26 @@ class LearnerOnboardingTest {
                 .andExpect(jsonPath("$.competencies['Data Visualization']").value(0.0))
                 .andExpect(jsonPath("$.competencies['Statistical Analysis']").value(0.0))
                 .andExpect(jsonPath("$.competencies['Communication']").doesNotExist());
+    }
+
+    @Test
+    void testStateDesRoleMapsToStatisticalCadreNotDirector() throws Exception {
+        String learnerId = "LEARNER-VELMANI-001";
+
+        OnboardingRequest req = OnboardingRequest.builder()
+                .role("State Directorate of Economics & Statistics (State DES)")
+                .designation("Statistical Officer")
+                .department("State Directorate of Economics & Statistics (State DES)")
+                .experienceYears(3)
+                .build();
+
+        mockMvc.perform(post("/api/learners/" + learnerId + "/onboarding")
+                        .header("Authorization", tokenFor(learnerId))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(req)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.competencies['Python']").value(0.0))
+                .andExpect(jsonPath("$.competencies['Data Visualization']").value(0.0))
+                .andExpect(jsonPath("$.competencies['National Accounts']").doesNotExist());
     }
 }

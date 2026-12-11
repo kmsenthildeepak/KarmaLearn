@@ -39,7 +39,13 @@ export default function LearningScreen({ learnerId = "LEARNER-ARUN-001", gapsDat
 
   const learningPaths = recommendations?.learning_paths || [];
   const allResources = recommendations?.all_ranked_resources || [];
-  const totalHours = recommendations?.total_recommended_hours || 0;
+  const computedHours = learningPaths.reduce((acc, p) => acc + (Number(p.estimated_learning_time_hours) || 0), 0);
+  const rawTotalHours = recommendations?.total_recommended_hours;
+  const totalHoursDisplay = (rawTotalHours !== null && rawTotalHours !== undefined && rawTotalHours > 0)
+    ? `${rawTotalHours} hours`
+    : (computedHours > 0
+      ? `${Math.round(computedHours * 10) / 10} hours`
+      : (learningPaths.length === 0 && allResources.length > 0 ? "Duration unavailable" : "0 hours"));
   const recommendationMode = recommendations?.recommendation_mode || "REMEDIATION";
   const recommendationNote = recommendations?.recommendation_note;
 
@@ -82,7 +88,7 @@ export default function LearningScreen({ learnerId = "LEARNER-ARUN-001", gapsDat
             <div style={{ display: "flex", alignItems: "center", gap: 6, background: `${COLORS.navy}0C`, padding: "8px 14px", borderRadius: 8 }}>
               <Clock size={16} color={COLORS.navy} />
               <span style={{ fontFamily: FONT_BODY, fontSize: 13, fontWeight: 600, color: COLORS.navy }}>
-                Total: {totalHours} hours
+                Total: {totalHoursDisplay}
               </span>
             </div>
           </div>

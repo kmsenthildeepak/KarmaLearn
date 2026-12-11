@@ -4,6 +4,7 @@ import com.karmalearn.client.KarmaLearnAiClient;
 import com.karmalearn.dto.document.CompetencyMappingDto;
 import com.karmalearn.dto.document.DocumentAnalysisResponse;
 import com.karmalearn.exception.AiServiceException;
+import com.karmalearn.service.AuthService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -26,8 +27,15 @@ class DocumentControllerTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @Autowired
+    private AuthService authService;
+
     @MockitoBean
     private KarmaLearnAiClient aiClient;
+
+    private String arunToken() {
+        return "Bearer " + authService.generateJwtToken("LEARNER-ARUN-001", "arun@gmail.com", "LEARNER", 3600);
+    }
 
     @Test
     void testAnalyzeDocumentSuccess() throws Exception {
@@ -58,7 +66,8 @@ class DocumentControllerTest {
 
         mockMvc.perform(multipart("/api/documents/analyze")
                 .file(file)
-                .param("learnerId", "LEARNER-ARUN-001"))
+                .param("learnerId", "LEARNER-ARUN-001")
+                .header("Authorization", arunToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.document_id").value("DOC-TEST-001"))
                 .andExpect(jsonPath("$.filename").value("test_charts.pdf"))
@@ -75,7 +84,8 @@ class DocumentControllerTest {
                 new byte[0]
         );
 
-        mockMvc.perform(multipart("/api/documents/analyze").file(emptyFile))
+        mockMvc.perform(multipart("/api/documents/analyze").file(emptyFile)
+                .header("Authorization", arunToken()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400));
     }
@@ -89,7 +99,8 @@ class DocumentControllerTest {
                 "binary content".getBytes()
         );
 
-        mockMvc.perform(multipart("/api/documents/analyze").file(unsupportedFile))
+        mockMvc.perform(multipart("/api/documents/analyze").file(unsupportedFile)
+                .header("Authorization", arunToken()))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.status").value(400))
                 .andExpect(jsonPath("$.message").value("Unsupported file type. Allowed: .pdf, .ppt, .pptx, .doc, .docx"));
@@ -106,7 +117,8 @@ class DocumentControllerTest {
                 "PDF dummy content".getBytes()
         );
 
-        mockMvc.perform(multipart("/api/documents/analyze").file(file))
+        mockMvc.perform(multipart("/api/documents/analyze").file(file)
+                .header("Authorization", arunToken()))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(jsonPath("$.status").value(503));
     }

@@ -15,6 +15,9 @@ public class QuestionResultDto {
     @JsonProperty("question_id")
     private String questionId;
 
+    private String question;
+    private java.util.List<String> options;
+
     @JsonProperty("user_answer")
     private Integer userAnswer;
 

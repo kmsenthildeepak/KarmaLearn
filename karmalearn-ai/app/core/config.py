@@ -55,6 +55,14 @@ class Settings(BaseSettings):
     # Security & limits
     MAX_UPLOAD_SIZE_MB: int = 25
     ALLOWED_EXTENSIONS: tuple[str, ...] = (".pdf", ".pptx", ".ppt", ".docx", ".doc")
+    CORS_ORIGINS: list[str] = [
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:8081",
+        "http://127.0.0.1:8081",
+        "https://karma-learn.vercel.app",
+        "https://karmalearn-1.onrender.com",
+    ]
 
 settings = Settings()
 

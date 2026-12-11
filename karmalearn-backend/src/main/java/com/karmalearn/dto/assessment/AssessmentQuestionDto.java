@@ -21,5 +21,11 @@ public class AssessmentQuestionDto {
     private Integer correctOption;
 
     private String competency;
+    private String subcompetency;
     private String difficulty;
+
+    @Builder.Default
+    private Double weight = 1.0;
+
+    private String explanation;
 }

@@ -144,3 +144,72 @@ def test_deterministic_quiz_scoring():
     assert res.accuracy_percent == 100.0
     assert res.topic_scores["Histograms"] == 100.0
     assert res.topic_scores["Bar Charts"] == 100.0
+
+
+def test_assessment_all_correct_all_incorrect_partial_and_unanswered(sample_assessment_questions):
+    """Covers 100%, 0%, partial answers, unanswered questions, and question/options inclusion in results."""
+    all_correct = AssessmentEvaluateRequest(
+        assessment_id="TEST-ALL-OK",
+        answers={"Q1": 1, "Q2": 2, "Q3": 0, "Q4": 3, "Q5": 1},
+        questions=sample_assessment_questions,
+    )
+    res_ok = ScoringService.evaluate_assessment(all_correct, questions=all_correct.questions)
+    assert res_ok.correct_count == 5
+    assert res_ok.unanswered_count == 0
+    assert res_ok.accuracy_percent == 100.0
+    assert res_ok.question_results[0].question == sample_assessment_questions[0].question
+    assert res_ok.question_results[0].options == ["A", "B", "C", "D"]
+
+    all_wrong = AssessmentEvaluateRequest(
+        assessment_id="TEST-ALL-WRONG",
+        answers={"Q1": 0, "Q2": 0, "Q3": 1, "Q4": 0, "Q5": 0},
+    )
+    res_bad = ScoringService.evaluate_assessment(all_wrong, questions=sample_assessment_questions)
+    assert res_bad.correct_count == 0
+    assert res_bad.incorrect_count == 5
+    assert res_bad.accuracy_percent == 0.0
+
+    partial = AssessmentEvaluateRequest(
+        assessment_id="TEST-PARTIAL",
+        answers={"Q3": 0},  # Only Q3 Python answered correctly; Q1,Q2,Q4,Q5 unanswered
+    )
+    res_part = ScoringService.evaluate_assessment(partial, questions=sample_assessment_questions)
+    assert res_part.answered_count == 1
+    assert res_part.unanswered_count == 4
+    assert res_part.correct_count == 1
+    assert res_part.accuracy_percent == 20.0
+    assert res_part.competency_scores["Data Visualization"] == 0.0
+    assert res_part.competency_scores["Python"] == 50.0
+
+
+def test_evaluate_assessment_api_fallback_questions_when_store_restarted():
+    """Verifies POST /ai/assessment/evaluate works cleanly via fallback request.questions."""
+    from fastapi.testclient import TestClient
+    from app.main import app
+
+    client = TestClient(app)
+    fallback_q = {
+        "question_id": "Q-FALLBACK-01",
+        "question": "Which chart compares categories cleanly from a zero baseline?",
+        "options": ["Bar chart", "Pie chart", "Bubble chart", "Radar chart"],
+        "correct_option": 0,
+        "competency": "Data Visualization",
+        "subcompetency": "Chart Selection",
+        "difficulty": "easy",
+        "weight": 1.0,
+        "explanation": "Bar charts align category lengths to a zero baseline.",
+    }
+    resp = client.post(
+        "/ai/assessment/evaluate",
+        json={
+            "assessment_id": "ASSESS-RESTARTED-01",
+            "answers": {"Q-FALLBACK-01": 0},
+            "questions": [fallback_q],
+        },
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["correct_count"] == 1
+    assert data["accuracy_percent"] == 100.0
+    assert data["question_results"][0]["question"] == fallback_q["question"]
+    assert data["question_results"][0]["options"] == fallback_q["options"]

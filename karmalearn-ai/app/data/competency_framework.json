@@ -29,7 +29,7 @@
         {
           "name": "Price Statistics",
           "description": "Consumer Price Index (CPI), Wholesale Price Index (WPI), and inflation dynamics.",
-          "subcompetencies": ["Index Number Theory", "Item Basket Selection", "Base Year Revision", "Price Quotation Validation"]
+          "subcompetencies": ["Consumer Price Index", "Wholesale Price Index", "Inflation", "Index Number Theory", "Item Basket Selection", "Base Year Revision", "Price Quotation Validation"]
         },
         {
           "name": "Labour Statistics",
@@ -133,8 +133,13 @@
         },
         {
           "name": "Computer Networks",
-          "description": "Network protocols, transport layer, application layer, TCP, UDP, sockets, HTTP, SMTP, DNS, Telnet, FTP, URI, and IP subnetting.",
-          "subcompetencies": ["Transport Layer", "Application Layer", "TCP and UDP", "IP Subnetting", "Sockets and Ports", "Network Protocols", "SMTP", "DNS", "HTTP", "Telnet"]
+          "description": "Network protocols, transport layer, application layer, network layer, data link layer, TCP, UDP, sockets, HTTP, SMTP, DNS, Telnet, FTP, URI, CIDR, and IPv4 subnetting.",
+          "subcompetencies": [
+            "Transport Layer", "Application Layer", "Network Layer", "Data Link Layer", "Physical Layer",
+            "TCP and UDP", "IP Subnetting", "Subnetting", "CIDR", "IPv4", "Subnet Mask", "IP Addressing",
+            "Congestion Control", "Quality of Service", "QoS", "Routing",
+            "Sockets and Ports", "Network Protocols", "SMTP", "DNS", "HTTP", "Telnet", "FTP", "URI"
+          ]
         }
       ]
     },

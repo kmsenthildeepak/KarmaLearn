@@ -37,9 +37,9 @@ public class DocumentController {
             @RequestParam(value = "learnerId", required = false) String learnerId,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
 
-        if (learnerId != null && !learnerId.isBlank()) {
-            authService.validateLearnerAccess(authHeader, learnerId);
-        }
+        AuthService.JwtClaims claims = authService.parseAndVerifyJwt(authHeader);
+        String effectiveLearnerId = (learnerId != null && !learnerId.isBlank()) ? learnerId : claims.learnerId();
+        authService.validateLearnerAccess(authHeader, effectiveLearnerId);
 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded file cannot be null or empty");
@@ -49,6 +49,9 @@ public class DocumentController {
         if (originalFilename == null || originalFilename.isBlank()) {
             throw new IllegalArgumentException("Filename cannot be blank");
         }
+        if (originalFilename.contains("..") || originalFilename.contains("/") || originalFilename.contains("\\") || originalFilename.contains("\0")) {
+            throw new IllegalArgumentException("Invalid filename path characters detected");
+        }
 
         String lowerName = originalFilename.toLowerCase();
         boolean hasValidExt = ALLOWED_EXTENSIONS.stream().anyMatch(lowerName::endsWith);
@@ -56,7 +59,7 @@ public class DocumentController {
             throw new IllegalArgumentException("Unsupported file type. Allowed: .pdf, .ppt, .pptx, .doc, .docx");
         }
 
-        DocumentAnalysisResponse response = documentService.analyzeDocument(file, learnerId);
+        DocumentAnalysisResponse response = documentService.analyzeDocument(file, effectiveLearnerId);
         return ResponseEntity.ok(response);
     }
 }

@@ -74,11 +74,17 @@ class AssessmentEvaluateRequest(BaseModel):
         ...,
         description="Mapping of question_id to learner's chosen option index (0-3)"
     )
+    questions: Optional[list[AssessmentQuestion]] = Field(
+        default=None,
+        description="Optional fallback stored questions when server restarts cleared in-memory cache"
+    )
 
 
 class QuestionResult(BaseModel):
     """Detailed result for an individual evaluated question."""
     question_id: str
+    question: Optional[str] = None
+    options: list[str] = Field(default_factory=list)
     competency: str
     subcompetency: str
     difficulty: str

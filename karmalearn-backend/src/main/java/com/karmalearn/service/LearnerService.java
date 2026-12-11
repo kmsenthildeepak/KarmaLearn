@@ -132,16 +132,19 @@ public class LearnerService {
         String r = role != null ? role.toLowerCase() : "";
         String d = department != null ? department.toLowerCase() : "";
 
-        if (r.contains("survey") || r.contains("field")) {
+        // Match State DES before "director" so "State Directorate" never matches "director"
+        if (r.contains("state des") || r.contains("state directorate")) {
+            return List.of("Statistical Analysis", "Data Visualization", "Python", "Data Management", "Communication");
+        } else if (r.contains("survey") || r.contains("field")) {
             return List.of("Survey Design", "Statistical Analysis", "Data Management", "Communication");
         } else if (r.contains("data scientist") || r.contains("technical") || d.contains("analytics") || d.contains("it division") || d.contains("diid")) {
             return List.of("Python", "Data Management", "Data Visualization", "Statistical Analysis");
-        } else if (r.contains("director") || r.contains("joint director") || d.contains("coordination")) {
+        } else if (r.contains("director / joint director") || r.equals("director") || r.contains("joint director") || d.contains("coordination")) {
             return List.of("Communication", "Statistical Analysis", "National Accounts", "Data Management");
         } else if (r.contains("sso") || r.contains("senior statistical officer") || d.contains("national accounts") || d.contains("nad")) {
             return List.of("Statistical Analysis", "National Accounts", "Data Visualization", "Python", "Data Management", "Communication");
         } else {
-            // Default ISS, SSS, State DES, Statistical Officer, Junior Statistical Officer
+            // Default ISS, SSS, Statistical Officer, Junior Statistical Officer
             return List.of("Statistical Analysis", "Data Visualization", "Python", "Data Management", "Communication");
         }
     }
@@ -195,11 +198,19 @@ public class LearnerService {
 
     @Transactional
     public void updateLearnerCompetency(String learnerId, String competency, Double score, String source) {
-        CompetencyProfile profile = competencyProfileRepository.findByLearnerIdAndCompetency(learnerId, competency)
-                .orElse(CompetencyProfile.builder()
-                        .learnerId(learnerId)
-                        .competency(competency)
-                        .build());
+        List<CompetencyProfile> matches = competencyProfileRepository.findAllByLearnerIdAndCompetency(learnerId, competency);
+        CompetencyProfile profile;
+        if (matches.isEmpty()) {
+            profile = CompetencyProfile.builder()
+                    .learnerId(learnerId)
+                    .competency(competency)
+                    .build();
+        } else {
+            profile = matches.get(0);
+            for (int i = 1; i < matches.size(); i++) {
+                competencyProfileRepository.delete(matches.get(i));
+            }
+        }
         Double prevScore = profile.getScore() != null ? profile.getScore() : 0.0;
         profile.setScore(score);
         competencyProfileRepository.save(profile);

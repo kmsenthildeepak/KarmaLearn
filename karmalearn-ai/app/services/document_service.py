@@ -314,8 +314,16 @@ class DocumentService:
         lower_topics = [t.lower() for t in topics]
         scored_competencies: list[tuple[str, float]] = []
 
+        # Pre-mask networking communication phrases so CS networking docs do not spuriously boost workplace "Communication"
+        text_for_comm = re.sub(
+            r"\b(?:data|network|process-to-process|end-to-end|host-to-host|bidirectional|interprocess|multimedia|packet)\s+communication\b",
+            " ",
+            lower_text,
+        )
+
         for comp_name, details in self.framework_competencies.items():
             raw_score = 0.0
+            direct_evidence_hits = 0
             comp_lower = comp_name.lower()
 
             # Handle short acronyms/languages like "R"
@@ -323,14 +331,21 @@ class DocumentService:
                 if not re.search(r"\b(r programming|r package|r script|cran|r language)\b", lower_text):
                     continue
 
+            match_text = text_for_comm if comp_lower == "communication" else lower_text
+
             # 1. Exact or partial competency match in topics (strong signal)
             for t in lower_topics:
                 if comp_lower in t or t in comp_lower:
+                    if comp_lower == "communication" and any(nt in t for nt in ("network", "transport", "application", "data communication", "layer")):
+                        continue
                     raw_score += 6.0
+                    direct_evidence_hits += 1
 
             # 2. Competency occurrences in full text
-            comp_occurrences = len(re.findall(r"\b" + re.escape(comp_lower) + r"\b", lower_text))
-            raw_score += min(10.0, comp_occurrences * 2.0)
+            comp_occurrences = len(re.findall(r"\b" + re.escape(comp_lower) + r"\b", match_text))
+            if comp_occurrences > 0:
+                raw_score += min(10.0, comp_occurrences * 2.0)
+                direct_evidence_hits += comp_occurrences
 
             # 3. Subcompetency matches in topics and full text
             for subcomp in details.get("subcompetencies", []):
@@ -338,40 +353,42 @@ class DocumentService:
                 for t in lower_topics:
                     if sub_lower in t or t in sub_lower:
                         raw_score += 4.0
+                        direct_evidence_hits += 1
                 sub_occurrences = len(re.findall(r"\b" + re.escape(sub_lower) + r"\b", lower_text))
-                raw_score += min(8.0, sub_occurrences * 1.5)
+                if sub_occurrences > 0:
+                    raw_score += min(8.0, sub_occurrences * 1.5)
+                    direct_evidence_hits += sub_occurrences
 
-            # 4. Description keyword overlap
-            desc_words = [
-                w for w in re.findall(r"\b\w{4,}\b", details.get("description", "").lower())
-                if w not in {"official", "statistical", "data", "system", "methods", "national", "using", "standards"}
-            ]
-            for dw in desc_words:
-                if dw in lower_text:
-                    raw_score += 0.5
+            # 4. Description keyword overlap only reinforces existing competency/subcompetency evidence
+            if direct_evidence_hits > 0:
+                desc_words = [
+                    w for w in re.findall(r"\b\w{5,}\b", details.get("description", "").lower())
+                    if w not in {
+                        "official", "statistical", "data", "system", "methods", "national", "using",
+                        "standards", "analysis", "layer", "protocol", "protocols", "network", "networks",
+                        "design", "process", "management", "quality", "estimation", "control"
+                    }
+                ]
+                for dw in desc_words:
+                    if re.search(r"\b" + re.escape(dw) + r"\b", match_text):
+                        raw_score += 0.5
 
-            if raw_score > 0:
-                # Normalization function scaling to 0.40 - 0.98 confidence
+            if raw_score >= 4.0 and direct_evidence_hits >= 1:
                 confidence = round(min(0.98, max(0.40, raw_score / (raw_score + 8.0))), 2)
-                scored_competencies.append((comp_name, confidence))
+                if confidence >= 0.48:
+                    scored_competencies.append((comp_name, confidence))
 
         # Sort by confidence descending
         scored_competencies.sort(key=lambda x: x[1], reverse=True)
 
-        # Retain competencies with confidence >= 0.45 or at least top 1
-        filtered = [
-            CompetencyMapping(competency=name, confidence=conf)
-            for name, conf in scored_competencies if conf >= 0.45
-        ]
-
-        if not filtered and scored_competencies:
-            top_name, top_conf = scored_competencies[0]
-            filtered = [CompetencyMapping(competency=top_name, confidence=top_conf)]
-        elif not filtered:
-            logger.info("No framework competency matched document content; returning empty competency mapping.")
+        if not scored_competencies:
+            logger.info("No framework competency met minimum evidence threshold; returning unclassified empty mapping.")
             return []
 
-        return filtered[:4]
+        return [
+            CompetencyMapping(competency=name, confidence=conf)
+            for name, conf in scored_competencies[:4]
+        ]
 
     def process_document(self, file_path: Path, document_id: Optional[str] = None) -> tuple[DocumentAnalysisResponse, list[DocumentChunk]]:
         """Executes full document pipeline: extraction -> cleaning -> chunking -> topic extraction -> competency mapping."""
