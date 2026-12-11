@@ -7,6 +7,7 @@ from typing import Any, Optional
 
 from app.core.config import BASE_DIR, settings
 from app.core.logging import logger, log_stage
+from app.core.security import resolve_safe_sample_document_path
 
 from app.models.assessment import (
     AssessmentEvaluateRequest,
@@ -532,18 +533,8 @@ class AIOrchestrator:
         # --- STAGE 5: DOCUMENT_ANALYSIS (HYBRID) ---
         s_start, s_perf = time.time(), time.perf_counter()
         try:
-            candidate_paths = []
-            if request.demo_document:
-                req_doc = Path(request.demo_document)
-                candidate_paths.append(req_doc)
-                candidate_paths.append(BASE_DIR / request.demo_document)
-                candidate_paths.append(settings.SAMPLE_DOCS_DIR / req_doc.name)
-            else:
-                candidate_paths.append(settings.SAMPLE_DOCS_DIR / "Introduction_to_Data_Visualization.pdf")
-
-            doc_path = next((p for p in candidate_paths if p.exists() and p.is_file()), None)
-            if not doc_path:
-                raise FileNotFoundError(f"Document not found for RAG processing: {request.demo_document}")
+            requested_doc = request.demo_document or "sample_docs/Introduction_to_Data_Visualization.pdf"
+            doc_path = resolve_safe_sample_document_path(requested_doc, allow_in_production=True)
 
             document_analysis = self.analyze_document(doc_path)
             selected_document = doc_path.name

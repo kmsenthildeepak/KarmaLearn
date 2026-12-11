@@ -20,15 +20,21 @@ public class AiServiceConfig {
     @Value("${karmalearn.ai.read-timeout-seconds:60}")
     private int readTimeoutSeconds;
 
+    @Value("${karmalearn.ai.internal-key:}")
+    private String internalServiceKey;
+
     @Bean
     public RestClient aiRestClient() {
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(connectTimeoutSeconds));
         factory.setReadTimeout(Duration.ofSeconds(readTimeoutSeconds));
 
-        return RestClient.builder()
+        RestClient.Builder builder = RestClient.builder()
                 .baseUrl(baseUrl)
-                .requestFactory(factory)
-                .build();
+                .requestFactory(factory);
+        if (internalServiceKey != null && !internalServiceKey.isBlank()) {
+            builder.defaultHeader("X-Internal-Service-Key", internalServiceKey.trim());
+        }
+        return builder.build();
     }
 }

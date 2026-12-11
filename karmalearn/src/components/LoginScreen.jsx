@@ -3,16 +3,6 @@ import { Brain, Lock, Mail, User, AlertCircle, ArrowRight, Shield, Eye, EyeOff }
 import { COLORS, FONT_HEAD, FONT_BODY, PrimaryButton, GhostButton } from "./common";
 import { authApi } from "../api/authApi";
 
-const DEMO_USERS = [
-  { name: "Deepak S", username: "kmsenthildeepak@gmail.com", desc: "First-Time Learner · Zero Baseline" },
-  { name: "Elakkian S", username: "elakkian@gmail.com", desc: "First-Time Learner · SSS Cadre" },
-  { name: "Divya K M", username: "divya@gmail.com", desc: "First-Time Learner · Survey Cadre" },
-  { name: "Chandru M", username: "chandru@gmail.com", desc: "First-Time Learner · Tech Cadre" },
-  { name: "Velmani", username: "velmani@gmail.com", desc: "First-Time Learner · State DES" },
-  { name: "Ajay C P", username: "ajay@gmail.com", desc: "First-Time Learner · ISS Cadre" },
-  { name: "Arun Kumar", username: "arun@gmail.com", desc: "Completed Baseline · Senior SO" },
-];
-
 export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
   const [authMode, setAuthMode] = useState("login"); // "login" | "register"
   const [name, setName] = useState("");
@@ -79,12 +69,6 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
     } finally {
       setLoading(false);
     }
-  };
-
-  const handleSelectDemoUser = (demoUsername) => {
-    setUsername(demoUsername);
-    setPassword("Demo@123");
-    setError(null);
   };
 
   return (
@@ -243,7 +227,7 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
                 type="email"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder="e.g. kmsenthildeepak@gmail.com"
+                placeholder="e.g. officer@mospi.gov.in"
                 required
                 className="login-input"
                 style={{
@@ -338,61 +322,6 @@ export default function LoginScreen({ onLoginSuccess, onAdminLogin }) {
             {!loading && <ArrowRight size={16} />}
           </PrimaryButton>
         </form>
-
-        {/* Demo Users Section */}
-        <div style={{ marginTop: 24, paddingTop: 18, borderTop: `1px solid ${COLORS.line}` }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
-            <span style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 600, color: COLORS.muted, textTransform: "uppercase", letterSpacing: 0.5 }}>
-              Demo Learner Accounts
-            </span>
-            <span style={{ fontFamily: FONT_BODY, fontSize: 11, color: COLORS.teal, fontWeight: 500 }}>
-              6 Available
-            </span>
-          </div>
-
-          <div style={{ display: "flex", flexDirection: "column", gap: 6, maxHeight: 180, overflowY: "auto", paddingRight: 4 }}>
-            {DEMO_USERS.map((user) => (
-              <button
-                key={user.username}
-                type="button"
-                onClick={() => handleSelectDemoUser(user.username)}
-                style={{
-                  background: username === user.username ? "#F0F4FA" : "#FAFAFA",
-                  border: `1px solid ${username === user.username ? COLORS.navy : COLORS.line}`,
-                  borderRadius: 6,
-                  padding: "6px 10px",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  cursor: "pointer",
-                  textAlign: "left",
-                  transition: "all 0.15s ease",
-                }}
-              >
-                <div>
-                  <div style={{ fontFamily: FONT_BODY, fontSize: 12.5, fontWeight: 600, color: COLORS.ink }}>
-                    {user.name}
-                  </div>
-                  <div style={{ fontFamily: FONT_BODY, fontSize: 11, color: COLORS.muted }}>
-                    {user.username}
-                  </div>
-                </div>
-                <div style={{
-                  fontFamily: FONT_BODY,
-                  fontSize: 10.5,
-                  padding: "2px 6px",
-                  borderRadius: 4,
-                  background: user.username === "arun@gmail.com" ? "#E8F5E9" : "#FFF3E0",
-                  color: user.username === "arun@gmail.com" ? COLORS.teal : COLORS.saffron,
-                  fontWeight: 600,
-                  flexShrink: 0,
-                }}>
-                  {user.username === "arun@gmail.com" ? "Assessed" : "New · 0%"}
-                </div>
-              </button>
-            ))}
-          </div>
-        </div>
 
         {/* Administrator Portal Link */}
         <div style={{ marginTop: 18, textAlign: "center" }}>

@@ -31,7 +31,7 @@ def generate_assessment(request: AssessmentGenerateRequest) -> AssessmentGenerat
         logger.error(f"Failed to generate assessment: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Assessment generation failed: {str(e)}"
+            detail="Assessment generation failed due to an internal error."
         )
 
 
@@ -82,5 +82,5 @@ def evaluate_assessment(request: AssessmentEvaluateRequest) -> AssessmentEvaluat
         logger.error(f"Failed to evaluate assessment: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Assessment evaluation failed: {str(e)}"
+            detail="Assessment evaluation failed due to an internal error."
         )

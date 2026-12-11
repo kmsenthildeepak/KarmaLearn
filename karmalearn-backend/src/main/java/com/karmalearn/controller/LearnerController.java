@@ -32,7 +32,7 @@ public class LearnerController {
     public ResponseEntity<LearnerResponse> getLearner(
             @PathVariable String learnerId,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, learnerId);
+        authService.validateLearnerReadAccess(authHeader, learnerId);
         LearnerResponse response = learnerService.getLearner(learnerId);
         return ResponseEntity.ok(response);
     }
@@ -52,7 +52,7 @@ public class LearnerController {
     public ResponseEntity<List<CompetencyProfileDto>> getLearnerCompetencies(
             @PathVariable String learnerId,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, learnerId);
+        authService.validateLearnerReadAccess(authHeader, learnerId);
         List<CompetencyProfileDto> competencies = learnerService.getLearnerCompetencies(learnerId);
         return ResponseEntity.ok(competencies);
     }
@@ -63,7 +63,7 @@ public class LearnerController {
             @PathVariable String learnerId,
             @Valid @RequestBody com.karmalearn.dto.auth.OnboardingRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, learnerId);
+        authService.validateLearnerMutationAccess(authHeader, learnerId);
         LearnerResponse response = learnerService.completeOnboarding(learnerId, request);
         return ResponseEntity.ok(response);
     }
@@ -73,7 +73,7 @@ public class LearnerController {
     public ResponseEntity<List<com.karmalearn.dto.competency.CompetencyHistoryDto>> getCompetencyHistory(
             @PathVariable String learnerId,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, learnerId);
+        authService.validateLearnerReadAccess(authHeader, learnerId);
         List<com.karmalearn.dto.competency.CompetencyHistoryDto> history = learnerService.getCompetencyHistory(learnerId);
         return ResponseEntity.ok(history);
     }

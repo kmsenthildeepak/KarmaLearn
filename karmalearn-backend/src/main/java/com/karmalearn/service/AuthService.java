@@ -6,9 +6,11 @@ import com.karmalearn.dto.auth.LoginRequest;
 import com.karmalearn.dto.auth.LoginResponse;
 import com.karmalearn.dto.auth.RegisterRequest;
 import com.karmalearn.entity.Learner;
+import com.karmalearn.entity.RevokedToken;
 import com.karmalearn.exception.AuthenticationException;
 import com.karmalearn.exception.ForbiddenException;
 import com.karmalearn.repository.LearnerRepository;
+import com.karmalearn.repository.RevokedTokenRepository;
 import jakarta.annotation.PostConstruct;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -26,7 +28,6 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 @RequiredArgsConstructor
@@ -37,6 +38,7 @@ public class AuthService {
     private static final Base64.Decoder B64_URL_DEC = Base64.getUrlDecoder();
 
     private final LearnerRepository learnerRepository;
+    private final RevokedTokenRepository revokedTokenRepository;
     private final PasswordEncoder passwordEncoder;
     private final ObjectMapper objectMapper;
     private final Environment environment;
@@ -59,10 +61,13 @@ public class AuthService {
     @Value("${karmalearn.admin.password:}")
     private String adminPassword;
 
+    @Value("${karmalearn.ai.internal-key:}")
+    private String aiInternalKey;
+
     @PostConstruct
     public void validateProductionConfiguration() {
         boolean isRender = "true".equalsIgnoreCase(environment.getProperty("RENDER", "false"));
-        validateConfiguration(isRender || requireSecrets, datasourceUrl, configuredJwtSecret, adminPassword);
+        validateConfiguration(isRender || requireSecrets, datasourceUrl, configuredJwtSecret, adminPassword, aiInternalKey);
     }
 
     public static void validateConfiguration(
@@ -70,6 +75,25 @@ public class AuthService {
             String dbUrl,
             String jwtSecret,
             String adminPwd) {
+        validateConfiguration(enforceStrict, dbUrl, jwtSecret, adminPwd, null, false);
+    }
+
+    public static void validateConfiguration(
+            boolean enforceStrict,
+            String dbUrl,
+            String jwtSecret,
+            String adminPwd,
+            String aiKey) {
+        validateConfiguration(enforceStrict, dbUrl, jwtSecret, adminPwd, aiKey, true);
+    }
+
+    private static void validateConfiguration(
+            boolean enforceStrict,
+            String dbUrl,
+            String jwtSecret,
+            String adminPwd,
+            String aiKey,
+            boolean checkAiKey) {
         boolean isRemoteDb = dbUrl != null && !dbUrl.isBlank()
                 && !dbUrl.contains("localhost")
                 && !dbUrl.contains("127.0.0.1")
@@ -85,6 +109,11 @@ public class AuthService {
                         "Production startup aborted: KARMALEARN_ADMIN_PASSWORD must be set with at least 8 characters."
                 );
             }
+            if (checkAiKey && (aiKey == null || aiKey.isBlank() || aiKey.trim().length() < 16)) {
+                throw new IllegalStateException(
+                        "Production startup aborted: KARMALEARN_AI_INTERNAL_KEY must be set with at least 16 characters."
+                );
+            }
             if (isRemoteDb && dbUrl.toLowerCase(Locale.ROOT).contains("usessl=false")) {
                 throw new IllegalStateException(
                         "Production startup aborted: TLS (useSSL=false) cannot be disabled for remote database connections."
@@ -95,9 +124,6 @@ public class AuthService {
 
     // Fallback ephemeral process key only when KARMALEARN_JWT_SECRET env var is unset locally
     private volatile byte[] fallbackKeyBytes;
-
-    // Track explicitly logged-out tokens until their natural expiration timestamp
-    private final Map<String, Long> revokedTokens = new ConcurrentHashMap<>();
 
     public record JwtClaims(String learnerId, String username, String accountRole, long expiresAtEpochSec) {}
 
@@ -162,14 +188,22 @@ public class AuthService {
         if (token.isBlank()) {
             throw new AuthenticationException("Missing authorization token");
         }
-        pruneExpiredRevocations();
-        if (revokedTokens.containsKey(token)) {
-            throw new AuthenticationException("Session token has been logged out");
-        }
 
         String[] parts = token.split("\\.");
         if (parts.length != 3) {
             throw new AuthenticationException("Invalid session token format");
+        }
+
+        String tokenHash = sha256Hex(token);
+        boolean isRevoked;
+        try {
+            isRevoked = revokedTokenRepository.existsByTokenHash(tokenHash);
+        } catch (Exception dbEx) {
+            logger.error("Revocation store unavailable during token verification: {}", dbEx.getMessage());
+            throw new AuthenticationException("Unable to verify session revocation status");
+        }
+        if (isRevoked) {
+            throw new AuthenticationException("Session token has been logged out");
         }
 
         try {
@@ -199,9 +233,14 @@ public class AuthService {
         }
     }
 
-    private void pruneExpiredRevocations() {
-        long now = Instant.now().getEpochSecond();
-        revokedTokens.entrySet().removeIf(e -> e.getValue() <= now);
+    private String sha256Hex(String input) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hashBytes = digest.digest(input.getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(hashBytes);
+        } catch (Exception e) {
+            throw new IllegalStateException("Unable to hash session token", e);
+        }
     }
 
     public LoginResponse login(LoginRequest request) {
@@ -309,14 +348,42 @@ public class AuthService {
                 .build();
     }
 
+    @Transactional
     public void logout(String authHeader) {
+        long now = Instant.now().getEpochSecond();
+        revokedTokenRepository.deleteExpiredTokens(now);
         if (authHeader != null && !authHeader.isBlank()) {
             String cleanToken = authHeader.startsWith("Bearer ") ? authHeader.substring(7).trim() : authHeader.trim();
             if (!cleanToken.isBlank()) {
-                long exp = Instant.now().getEpochSecond() + jwtExpirationSeconds;
-                revokedTokens.put(cleanToken, exp);
+                long exp = extractExpOrDefault(cleanToken, now + jwtExpirationSeconds);
+                String tokenHash = sha256Hex(cleanToken);
+                if (!revokedTokenRepository.existsByTokenHash(tokenHash)) {
+                    try {
+                        revokedTokenRepository.save(RevokedToken.builder()
+                                .tokenHash(tokenHash)
+                                .expiresAtEpochSec(exp)
+                                .build());
+                    } catch (DataIntegrityViolationException ignoredConcurrent) {
+                        // Already persisted concurrently
+                    }
+                }
             }
         }
+    }
+
+    private long extractExpOrDefault(String token, long defaultExp) {
+        try {
+            String[] parts = token.split("\\.");
+            if (parts.length == 3) {
+                JsonNode claims = objectMapper.readTree(B64_URL_DEC.decode(parts[1]));
+                long parsedExp = claims.path("exp").asLong(0);
+                if (parsedExp > 0) {
+                    return parsedExp;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return defaultExp;
     }
 
     public Learner getAuthenticatedLearner(String authHeader) {
@@ -353,15 +420,37 @@ public class AuthService {
         }
     }
 
-    public void validateLearnerAccess(String authHeader, String requestedLearnerId) {
+    /**
+     * Explicit Authorization Policy:
+     * - READ access: Permitted for owning LEARNER (matching learnerId) or ADMIN audit access.
+     * - MUTATION access: Permitted strictly for the owning LEARNER; ADMIN cannot impersonate a learner.
+     */
+    public void validateLearnerReadAccess(String authHeader, String requestedLearnerId) {
         JwtClaims claims = parseAndVerifyJwt(authHeader);
+        if (requestedLearnerId == null || requestedLearnerId.isBlank()) {
+            throw new ForbiddenException("Forbidden: target learnerId is required");
+        }
         if ("ADMIN".equalsIgnoreCase(claims.accountRole())) {
             return;
+        }
+        if (!claims.learnerId().equalsIgnoreCase(requestedLearnerId)) {
+            throw new ForbiddenException("Forbidden: unauthorized access to another learner's profile or records");
+        }
+    }
+
+    public void validateLearnerMutationAccess(String authHeader, String requestedLearnerId) {
+        JwtClaims claims = parseAndVerifyJwt(authHeader);
+        if ("ADMIN".equalsIgnoreCase(claims.accountRole())) {
+            throw new ForbiddenException("Forbidden: administrators cannot impersonate learners or mutate learner state");
         }
         if (requestedLearnerId == null || requestedLearnerId.isBlank()
                 || !claims.learnerId().equalsIgnoreCase(requestedLearnerId)) {
             throw new ForbiddenException("Forbidden: unauthorized access to another learner's profile or records");
         }
+    }
+
+    public void validateLearnerAccess(String authHeader, String requestedLearnerId) {
+        validateLearnerReadAccess(authHeader, requestedLearnerId);
     }
 
     public void validateAdminAccess(String authHeader) {

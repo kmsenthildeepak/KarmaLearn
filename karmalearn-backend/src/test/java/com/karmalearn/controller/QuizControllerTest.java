@@ -49,6 +49,7 @@ class QuizControllerTest {
 
     @Test
     void testGenerateQuizSuccess() throws Exception {
+        ensureArunDoc("DOC-001");
         QuizMCQDto q1 = QuizMCQDto.builder()
                 .questionId("QUIZ-001-Q01")
                 .question("Which chart type is best for displaying proportions?")
@@ -93,6 +94,7 @@ class QuizControllerTest {
 
     @Test
     void testGenerateQuizWithExcludedQuestionsForwardsToAiClient() throws Exception {
+        ensureArunDoc("DOC-001");
         QuizMCQDto q2 = QuizMCQDto.builder()
                 .questionId("QUIZ-002-Q01")
                 .question("What is a histogram best used to display?")
@@ -247,6 +249,19 @@ class QuizControllerTest {
 
     @Autowired
     private com.karmalearn.repository.DocumentRecordRepository documentRecordRepository;
+
+    private void ensureArunDoc(String documentId) {
+        if (documentRecordRepository.findByDocumentId(documentId).isEmpty()) {
+            documentRecordRepository.save(com.karmalearn.entity.DocumentRecord.builder()
+                    .learnerId("LEARNER-ARUN-001")
+                    .documentId(documentId)
+                    .filename("test_charts.pdf")
+                    .fileType("pdf")
+                    .topicsJson("[\"Charts\",\"Histograms\"]")
+                    .competencyMappingsJson("[{\"competency\":\"Data Visualization\",\"confidence\":0.9}]")
+                    .build());
+        }
+    }
 
     @Test
     void testGenerateQuizRejectsBlankCompetencyAndTopic() throws Exception {

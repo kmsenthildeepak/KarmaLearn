@@ -185,9 +185,10 @@ def test_assessment_all_correct_all_incorrect_partial_and_unanswered(sample_asse
 def test_evaluate_assessment_api_fallback_questions_when_store_restarted():
     """Verifies POST /ai/assessment/evaluate works cleanly via fallback request.questions."""
     from fastapi.testclient import TestClient
+    from app.core.config import settings
     from app.main import app
 
-    client = TestClient(app)
+    client = TestClient(app, headers={"X-Internal-Service-Key": settings.KARMALEARN_AI_INTERNAL_KEY or ""})
     fallback_q = {
         "question_id": "Q-FALLBACK-01",
         "question": "Which chart compares categories cleanly from a zero baseline?",

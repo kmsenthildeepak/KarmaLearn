@@ -9,11 +9,12 @@ Recalculated Gaps -> Re-ranked Recommendation.
 import pytest
 from fastapi.testclient import TestClient
 
+from app.core.config import settings
 from app.main import app
 from app.models.cycle import ContinuousLearningCycleRequest
 from app.services.orchestrator import orchestrator
 
-client = TestClient(app)
+client = TestClient(app, headers={"X-Internal-Service-Key": settings.KARMALEARN_AI_INTERNAL_KEY or ""})
 
 
 @pytest.fixture(scope="module")

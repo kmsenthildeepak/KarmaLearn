@@ -29,7 +29,7 @@ public class CycleController {
     public ResponseEntity<CycleResponse> runCycle(
             @Valid @RequestBody CycleAppRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, request.getLearnerId());
+        authService.validateLearnerMutationAccess(authHeader, request.getLearnerId());
         CycleResponse response = cycleService.runCycle(request);
         return ResponseEntity.ok(response);
     }
@@ -41,7 +41,7 @@ public class CycleController {
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
         authService.parseAndVerifyJwt(authHeader);
         LearningCycle cycle = cycleService.getCycle(cycleId);
-        authService.validateLearnerAccess(authHeader, cycle.getLearnerId());
+        authService.validateLearnerReadAccess(authHeader, cycle.getLearnerId());
         return ResponseEntity.ok(cycle);
     }
 }

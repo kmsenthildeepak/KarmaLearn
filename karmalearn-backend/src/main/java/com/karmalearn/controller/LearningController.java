@@ -27,7 +27,7 @@ public class LearningController {
     public ResponseEntity<LearningRecommendResponse> recommendLearning(
             @Valid @RequestBody LearningRecommendAppRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, request.getLearnerId());
+        authService.validateLearnerReadAccess(authHeader, request.getLearnerId());
         LearningRecommendResponse response = learningService.recommendLearning(request);
         return ResponseEntity.ok(response);
     }

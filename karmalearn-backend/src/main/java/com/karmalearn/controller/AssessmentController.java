@@ -29,7 +29,7 @@ public class AssessmentController {
     public ResponseEntity<AssessmentResponse> generateAssessment(
             @Valid @RequestBody AssessmentGenerateAppRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, request.getLearnerId());
+        authService.validateLearnerMutationAccess(authHeader, request.getLearnerId());
         AssessmentResponse response = assessmentService.generateAssessment(request);
         return ResponseEntity.ok(response);
     }
@@ -41,7 +41,7 @@ public class AssessmentController {
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
         authService.parseAndVerifyJwt(authHeader);
         com.karmalearn.entity.AssessmentSession session = assessmentService.getAssessmentSession(assessmentId);
-        authService.validateLearnerAccess(authHeader, session.getLearnerId());
+        authService.validateLearnerReadAccess(authHeader, session.getLearnerId());
         AssessmentResponse response = assessmentService.getAssessment(assessmentId);
         return ResponseEntity.ok(response);
     }
@@ -54,7 +54,7 @@ public class AssessmentController {
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
         authService.parseAndVerifyJwt(authHeader);
         com.karmalearn.entity.AssessmentSession session = assessmentService.getAssessmentSession(assessmentId);
-        authService.validateLearnerAccess(authHeader, session.getLearnerId());
+        authService.validateLearnerMutationAccess(authHeader, session.getLearnerId());
         AssessmentEvaluateResponse response = assessmentService.evaluateAssessment(assessmentId, request);
         return ResponseEntity.ok(response);
     }
@@ -64,7 +64,7 @@ public class AssessmentController {
     public ResponseEntity<java.util.List<com.karmalearn.dto.assessment.AssessmentHistoryDto>> getLearnerAssessmentHistory(
             @PathVariable String learnerId,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, learnerId);
+        authService.validateLearnerReadAccess(authHeader, learnerId);
         java.util.List<com.karmalearn.dto.assessment.AssessmentHistoryDto> history = assessmentService.getLearnerAssessmentHistory(learnerId);
         return ResponseEntity.ok(history);
     }

@@ -7,7 +7,10 @@ import com.karmalearn.repository.LearnerRepository;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.CommandLineRunner;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.core.env.Environment;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Component;
 
@@ -15,6 +18,7 @@ import java.util.List;
 import java.util.Map;
 
 @Component
+@ConditionalOnProperty(name = "karmalearn.demo.seed-enabled", havingValue = "true", matchIfMissing = false)
 @RequiredArgsConstructor
 public class DataInitializer implements CommandLineRunner {
 
@@ -23,11 +27,21 @@ public class DataInitializer implements CommandLineRunner {
     private final LearnerRepository learnerRepository;
     private final CompetencyProfileRepository competencyProfileRepository;
     private final PasswordEncoder passwordEncoder;
+    private final Environment environment;
 
-    private static final String DEFAULT_DEMO_PASSWORD = "Demo@123";
+    @Value("${karmalearn.demo.password:}")
+    private String demoSeedPassword;
 
     @Override
     public void run(String... args) {
+        if ("true".equalsIgnoreCase(environment.getProperty("RENDER", "false"))) {
+            logger.warn("Refusing demo learner seeding in Render production environment.");
+            return;
+        }
+        if (demoSeedPassword == null || demoSeedPassword.isBlank()) {
+            logger.warn("karmalearn.demo.seed-enabled=true but karmalearn.demo.password is unset; skipping demo seeding.");
+            return;
+        }
         seedArunLegacyDemo();
         seedSixDemoLearners();
     }
@@ -43,7 +57,7 @@ public class DataInitializer implements CommandLineRunner {
                     .learnerId(learnerId)
                     .name("Arun Kumar")
                     .username(username)
-                    .passwordHash(passwordEncoder.encode(DEFAULT_DEMO_PASSWORD))
+                    .passwordHash(passwordEncoder.encode(demoSeedPassword))
                     .role("Statistical Officer")
                     .designation("Statistical Officer")
                     .department("Official Statistics")
@@ -80,7 +94,7 @@ public class DataInitializer implements CommandLineRunner {
                     updated = true;
                 }
                 if (arun.getPasswordHash() == null) {
-                    arun.setPasswordHash(passwordEncoder.encode(DEFAULT_DEMO_PASSWORD));
+                    arun.setPasswordHash(passwordEncoder.encode(demoSeedPassword));
                     updated = true;
                 }
                 if (arun.getRole() == null) {
@@ -114,7 +128,7 @@ public class DataInitializer implements CommandLineRunner {
                 new DemoAccount("LEARNER-AJAY-001", "Ajay C P", "ajay@gmail.com")
         );
 
-        String encodedPassword = passwordEncoder.encode(DEFAULT_DEMO_PASSWORD);
+        String encodedPassword = passwordEncoder.encode(demoSeedPassword);
 
         for (DemoAccount acc : demoAccounts) {
             if (!learnerRepository.existsByLearnerId(acc.learnerId()) &&

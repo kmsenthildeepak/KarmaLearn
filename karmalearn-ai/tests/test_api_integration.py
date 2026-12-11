@@ -5,7 +5,8 @@ from fastapi.testclient import TestClient
 from app.main import app
 from app.core.config import settings
 
-client = TestClient(app)
+AUTH_HEADERS = {"X-Internal-Service-Key": settings.KARMALEARN_AI_INTERNAL_KEY or "pytest-internal-service-key-0123456789"}
+client = TestClient(app, headers=AUTH_HEADERS)
 
 
 def test_health_endpoint():

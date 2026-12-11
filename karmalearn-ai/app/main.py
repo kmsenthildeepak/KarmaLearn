@@ -6,7 +6,7 @@ personalized iGOT/TPAC learning paths, document RAG, grounded MCQs, and continuo
 """
 
 import time
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
@@ -17,7 +17,13 @@ from app.api.learning import router as learning_router
 from app.api.quiz import router as quiz_router
 from app.core.config import settings
 from app.core.logging import logger, log_stage
+from app.core.security import (
+    enforce_production_security,
+    verify_internal_service_key_header,
+)
 from app.services.llm_service import get_llm_provider
+
+enforce_production_security()
 
 app = FastAPI(
     title="KarmaLearn AI Microservice",
@@ -27,12 +33,37 @@ app = FastAPI(
         "and document-grounded RAG quiz generation for India's Official Statistical System."
     ),
     version=settings.APP_VERSION,
-    docs_url="/docs",
-    redoc_url="/redoc",
-    openapi_url="/openapi.json"
+    docs_url=None if settings.is_production else "/docs",
+    redoc_url=None if settings.is_production else "/redoc",
+    openapi_url=None if settings.is_production else "/openapi.json"
 )
 
-# CORS configuration allowing Spring Boot backend and React frontend without wildcard+credentials
+@app.middleware("http")
+async def internal_auth_and_logging_middleware(request: Request, call_next):
+    """Single central auth layer enforcing X-Internal-Service-Key on every /ai/* route (including future routes)."""
+    start_time = time.time()
+    path = request.url.path
+    if request.method != "OPTIONS" and (path == "/ai" or path.startswith("/ai/")):
+        try:
+            verify_internal_service_key_header(request.headers.get("X-Internal-Service-Key"))
+        except HTTPException as auth_exc:
+            duration_ms = (time.time() - start_time) * 1000.0
+            logger.warning(
+                f"{request.method} {path} -> status={auth_exc.status_code} "
+                f"latency={duration_ms:.2f}ms"
+            )
+            return JSONResponse(status_code=auth_exc.status_code, content={"detail": auth_exc.detail})
+
+    response = await call_next(request)
+    duration_ms = (time.time() - start_time) * 1000.0
+    logger.info(
+        f"{request.method} {path} -> status={response.status_code} "
+        f"latency={duration_ms:.2f}ms"
+    )
+    return response
+
+
+# Register CORS outermost (after @app.middleware) so preflight OPTIONS and auth errors get proper CORS headers
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.CORS_ORIGINS,
@@ -42,20 +73,7 @@ app.add_middleware(
 )
 
 
-@app.middleware("http")
-async def log_requests(request: Request, call_next):
-    """Middleware logging request latency and HTTP status codes."""
-    start_time = time.time()
-    response = await call_next(request)
-    duration_ms = (time.time() - start_time) * 1000.0
-    logger.info(
-        f"{request.method} {request.url.path} -> status={response.status_code} "
-        f"latency={duration_ms:.2f}ms"
-    )
-    return response
-
-
-# Register Feature Routers
+# Register Feature Routers (all /ai/* endpoints are centrally protected by internal_auth_and_logging_middleware)
 app.include_router(assessment_router)
 app.include_router(competency_router)
 app.include_router(learning_router)
@@ -65,17 +83,19 @@ app.include_router(quiz_router)
 
 @app.get("/", tags=["System"])
 def root():
-    """Service information and API documentation index."""
+    """Service information index without exposing internal config."""
     provider = get_llm_provider()
-    return {
+    payload = {
         "service": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "environment": settings.APP_ENV,
         "llm_provider": provider.provider_name,
-        "documentation": "/docs",
         "health_check": "/health",
         "description": "AI intelligence layer for SIH26101 MoSPI Capacity Building."
     }
+    if not settings.is_production:
+        payload["documentation"] = "/docs"
+    return payload
 
 
 @app.get("/health", tags=["System"])

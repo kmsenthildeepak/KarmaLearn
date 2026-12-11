@@ -30,7 +30,7 @@ def analyze_competency_gaps(request: CompetencyAnalyzeRequest) -> CompetencyAnal
         logger.error(f"Failed to analyze competency gaps: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Competency analysis failed: {str(e)}"
+            detail="Competency analysis failed due to an internal error."
         )
 
 
@@ -48,9 +48,14 @@ def analyze_competency_gaps(request: CompetencyAnalyzeRequest) -> CompetencyAnal
 def update_competency(request: CompetencyUpdateRequest) -> CompetencyUpdateResponse:
     try:
         return orchestrator.update_competency(request)
+    except ValueError as val_err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(val_err)
+        )
     except Exception as e:
         logger.error(f"Failed to update competency: {e}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Competency update calculation failed: {str(e)}"
+            detail="Competency update calculation failed."
         )

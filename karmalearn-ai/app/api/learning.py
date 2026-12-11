@@ -33,7 +33,7 @@ def recommend_learning_paths(request: LearningRecommendRequest) -> LearningRecom
         logger.error(f"Failed to generate learning recommendations: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Learning path recommendation failed: {str(e)}"
+            detail="Learning path recommendation failed due to an internal error."
         )
 
 
@@ -58,6 +58,6 @@ def run_learning_cycle(
         logger.error(f"Failed to execute continuous learning cycle: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Continuous learning cycle execution failed: {str(e)}"
+            detail="Continuous learning cycle execution failed due to an internal error."
         )
 

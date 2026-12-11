@@ -55,6 +55,7 @@ class Settings(BaseSettings):
     # Security & limits
     MAX_UPLOAD_SIZE_MB: int = 25
     ALLOWED_EXTENSIONS: tuple[str, ...] = (".pdf", ".pptx", ".ppt", ".docx", ".doc")
+    KARMALEARN_AI_INTERNAL_KEY: Optional[str] = None
     CORS_ORIGINS: list[str] = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
@@ -63,6 +64,13 @@ class Settings(BaseSettings):
         "https://karma-learn.vercel.app",
         "https://karmalearn-1.onrender.com",
     ]
+
+    @property
+    def is_production(self) -> bool:
+        return (
+            self.APP_ENV.strip().lower() == "production"
+            or os.getenv("RENDER", "").strip().lower() == "true"
+        )
 
 settings = Settings()
 

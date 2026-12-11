@@ -49,7 +49,7 @@ def generate_quiz(request: QuizGenerateRequest) -> QuizGenerateResponse:
         logger.error(f"Quiz generation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to generate quiz: {str(e)}"
+            detail="Failed to generate quiz due to an internal error."
         )
 
 
@@ -75,9 +75,14 @@ def evaluate_quiz(request: QuizEvaluateRequest) -> QuizEvaluateResponse:
         )
     try:
         return orchestrator.evaluate_quiz(request, cached_questions=cached_questions)
+    except ValueError as val_err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(val_err)
+        )
     except Exception as e:
         logger.error(f"Quiz evaluation failed: {e}")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Quiz evaluation error: {str(e)}"
+            detail="Quiz evaluation failed due to invalid request data."
         )

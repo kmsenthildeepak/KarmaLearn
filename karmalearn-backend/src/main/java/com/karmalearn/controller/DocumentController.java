@@ -39,7 +39,7 @@ public class DocumentController {
 
         AuthService.JwtClaims claims = authService.parseAndVerifyJwt(authHeader);
         String effectiveLearnerId = (learnerId != null && !learnerId.isBlank()) ? learnerId : claims.learnerId();
-        authService.validateLearnerAccess(authHeader, effectiveLearnerId);
+        authService.validateLearnerMutationAccess(authHeader, effectiveLearnerId);
 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded file cannot be null or empty");
@@ -59,7 +59,36 @@ public class DocumentController {
             throw new IllegalArgumentException("Unsupported file type. Allowed: .pdf, .ppt, .pptx, .doc, .docx");
         }
 
+        validateFileMagicSignature(file, lowerName);
+
         DocumentAnalysisResponse response = documentService.analyzeDocument(file, effectiveLearnerId);
         return ResponseEntity.ok(response);
+    }
+
+    private void validateFileMagicSignature(MultipartFile file, String lowerName) {
+        try {
+            byte[] bytes = file.getBytes();
+            if (lowerName.endsWith(".pdf")) {
+                String head = new String(bytes, 0, Math.min(bytes.length, 32), java.nio.charset.StandardCharsets.ISO_8859_1).trim();
+                if (!head.startsWith("%PDF-")) {
+                    throw new IllegalArgumentException("Invalid PDF file header signature");
+                }
+            } else if (lowerName.endsWith(".docx") || lowerName.endsWith(".pptx")) {
+                if (bytes.length < 2 || bytes[0] != 'P' || bytes[1] != 'K') {
+                    throw new IllegalArgumentException("Invalid Office OOXML file signature");
+                }
+            } else if (lowerName.endsWith(".doc") || lowerName.endsWith(".ppt")) {
+                boolean isOle = bytes.length >= 4 && (bytes[0] & 0xFF) == 0xD0 && (bytes[1] & 0xFF) == 0xCF
+                        && (bytes[2] & 0xFF) == 0x11 && (bytes[3] & 0xFF) == 0xE0;
+                boolean isZip = bytes.length >= 2 && bytes[0] == 'P' && bytes[1] == 'K';
+                if (!isOle && !isZip) {
+                    throw new IllegalArgumentException("Invalid legacy Office document signature");
+                }
+            }
+        } catch (IllegalArgumentException iae) {
+            throw iae;
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Unable to inspect uploaded file content");
+        }
     }
 }

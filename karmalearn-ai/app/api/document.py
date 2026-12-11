@@ -9,6 +9,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile, status
 
 from app.core.config import settings
 from app.core.logging import logger, log_stage
+from app.core.security import resolve_safe_sample_document_path, validate_uploaded_file_content
 from app.models.document import DocumentAnalysisResponse
 from app.services.orchestrator import orchestrator
 
@@ -36,21 +37,21 @@ async def analyze_document(
             detail="Either an uploaded file or 'sample_document_path' must be provided."
         )
 
-    # Handle direct path testing
-    if sample_document_path:
-        target_path = Path(sample_document_path)
-        if not target_path.exists():
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Sample document path '{sample_document_path}' does not exist on server."
-            )
+    # Handle direct path testing strictly confined to SAMPLE_DOCS_DIR (disabled in production)
+    if sample_document_path is not None:
+        target_path = resolve_safe_sample_document_path(sample_document_path, allow_in_production=False)
         try:
             return orchestrator.analyze_document(target_path)
-        except Exception as e:
-            logger.error(f"Failed to analyze document at {target_path}: {e}")
+        except ValueError as val_err:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=f"Document analysis failed: {str(e)}"
+                detail=str(val_err)
+            )
+        except Exception as e:
+            logger.error(f"Failed to analyze sample document '{target_path.name}': {e}")
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="Document analysis failed due to an unexpected parsing error."
             )
 
     # Handle multipart file upload
@@ -95,6 +96,14 @@ async def analyze_document(
             detail=f"File size exceeds maximum allowed limit of {settings.MAX_UPLOAD_SIZE_MB} MB."
         )
 
+    try:
+        validate_uploaded_file_content(content, ext)
+    except ValueError as sig_err:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(sig_err)
+        )
+
     # Generate safe unique filename strictly within UPLOAD_DIR
     settings.UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
     doc_id = f"DOC-{uuid.uuid4().hex[:8].upper()}"
@@ -119,7 +128,7 @@ async def analyze_document(
         logger.error(f"Failed to save uploaded file: {e}")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to store uploaded file: {str(e)}"
+            detail="Failed to store uploaded document temporarily."
         )
 
     try:
@@ -130,9 +139,15 @@ async def analyze_document(
             detail=str(val_err)
         )
     except Exception as e:
-        logger.error(f"Processing failed for uploaded document {destination}: {e}")
+        logger.error(f"Processing failed for uploaded document '{destination.name}': {e}")
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail=f"Document parsing failed: {str(e)}"
+            detail="Document parsing failed due to malformed or unsupported content."
         )
+    finally:
+        # Clean up temporary upload artifact after extraction/indexing completes or fails
+        try:
+            destination.unlink(missing_ok=True)
+        except Exception:
+            pass
 

@@ -79,16 +79,20 @@ public class QuizService {
             throw new ResourceNotFoundException("Learner not found with ID: " + request.getLearnerId());
         }
 
-        // If document metadata exists in DB, validate ownership and topic/competency consistency
-        Optional<DocumentRecord> docOpt = documentRecordRepository.findByDocumentId(request.getDocumentId());
-        if (docOpt.isPresent()) {
-            DocumentRecord docRecord = docOpt.get();
-            if (docRecord.getLearnerId() != null && !docRecord.getLearnerId().isBlank()
-                    && !docRecord.getLearnerId().equalsIgnoreCase(request.getLearnerId())) {
-                throw new ForbiddenException("Forbidden: document '" + request.getDocumentId() + "' belongs to another learner");
-            }
-            validateDocumentQuizConsistency(docRecord, request.getTopic(), request.getCompetency());
+        if (request.getDocumentId() == null || request.getDocumentId().isBlank()) {
+            throw new IllegalArgumentException("documentId is required for quiz generation");
         }
+
+        // Strict document ownership enforcement: reject missing, unowned, or cross-learner DocumentRecords
+        DocumentRecord docRecord = documentRecordRepository.findByDocumentId(request.getDocumentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Document record not found with ID: " + request.getDocumentId()));
+        if (docRecord.getLearnerId() == null || docRecord.getLearnerId().isBlank()) {
+            throw new ForbiddenException("Forbidden: document '" + request.getDocumentId() + "' has no verified learner ownership");
+        }
+        if (!docRecord.getLearnerId().equalsIgnoreCase(request.getLearnerId())) {
+            throw new ForbiddenException("Forbidden: document '" + request.getDocumentId() + "' belongs to another learner");
+        }
+        validateDocumentQuizConsistency(docRecord, request.getTopic(), request.getCompetency());
 
         QuizGenerateAiRequest aiRequest = QuizGenerateAiRequest.builder()
                 .documentId(request.getDocumentId())
@@ -187,8 +191,10 @@ public class QuizService {
             }
         }
 
+        if (session.getLearnerId() == null || session.getLearnerId().isBlank()) {
+            throw new ForbiddenException("Forbidden: quiz '" + quizId + "' has no verified learner ownership");
+        }
         if (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank()
-                && session.getLearnerId() != null && !session.getLearnerId().isBlank()
                 && !session.getLearnerId().equalsIgnoreCase(request.getLearnerId())) {
             throw new ForbiddenException("Forbidden: quiz '" + quizId + "' belongs to another learner");
         }

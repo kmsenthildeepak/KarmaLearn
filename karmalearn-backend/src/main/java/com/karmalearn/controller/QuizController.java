@@ -31,7 +31,7 @@ public class QuizController {
     public ResponseEntity<QuizGenerateResponse> generateQuiz(
             @Valid @RequestBody QuizGenerateAppRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, request.getLearnerId());
+        authService.validateLearnerMutationAccess(authHeader, request.getLearnerId());
         QuizGenerateResponse response = quizService.generateQuiz(request);
         return ResponseEntity.ok(response);
     }
@@ -44,9 +44,9 @@ public class QuizController {
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
         authService.parseAndVerifyJwt(authHeader);
         QuizSession session = quizService.getQuizSession(quizId);
-        authService.validateLearnerAccess(authHeader, session.getLearnerId());
+        authService.validateLearnerMutationAccess(authHeader, session.getLearnerId());
         if (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank()) {
-            authService.validateLearnerAccess(authHeader, request.getLearnerId());
+            authService.validateLearnerMutationAccess(authHeader, request.getLearnerId());
         }
         QuizEvaluateResponse response = quizService.evaluateQuiz(quizId, request);
         return ResponseEntity.ok(response);
@@ -59,7 +59,7 @@ public class QuizController {
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
         authService.parseAndVerifyJwt(authHeader);
         QuizSession session = quizService.getQuizSession(quizId);
-        authService.validateLearnerAccess(authHeader, session.getLearnerId());
+        authService.validateLearnerReadAccess(authHeader, session.getLearnerId());
         return ResponseEntity.ok(session);
     }
 }

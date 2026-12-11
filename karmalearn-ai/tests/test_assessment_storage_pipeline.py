@@ -2,6 +2,7 @@
 
 import pytest
 from fastapi.testclient import TestClient
+from app.core.config import settings
 from app.main import app
 from app.models.assessment import (
     AssessmentEvaluateRequest,
@@ -11,7 +12,7 @@ from app.models.assessment import (
 from app.services.orchestrator import orchestrator
 from app.services.scoring_service import ScoringService
 
-client = TestClient(app)
+client = TestClient(app, headers={"X-Internal-Service-Key": settings.KARMALEARN_AI_INTERNAL_KEY or ""})
 
 
 @pytest.fixture

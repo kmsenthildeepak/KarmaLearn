@@ -29,7 +29,7 @@ public class CompetencyController {
     public ResponseEntity<CompetencyAnalyzeResponse> analyzeCompetencies(
             @Valid @RequestBody CompetencyAnalyzeAppRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, request.getLearnerId());
+        authService.validateLearnerReadAccess(authHeader, request.getLearnerId());
         CompetencyAnalyzeResponse response = competencyService.analyzeCompetencies(request);
         return ResponseEntity.ok(response);
     }
@@ -39,7 +39,7 @@ public class CompetencyController {
     public ResponseEntity<CompetencyUpdateResponse> updateCompetency(
             @Valid @RequestBody CompetencyUpdateAiRequest request,
             @RequestHeader(value = "Authorization", required = false) String authHeader) {
-        authService.validateLearnerAccess(authHeader, request.getLearnerId());
+        authService.validateLearnerMutationAccess(authHeader, request.getLearnerId());
         CompetencyUpdateResponse response = competencyService.updateCompetency(request);
         return ResponseEntity.ok(response);
     }

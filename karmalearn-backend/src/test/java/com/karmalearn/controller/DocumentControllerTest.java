@@ -61,7 +61,7 @@ class DocumentControllerTest {
                 "file",
                 "test_charts.pdf",
                 "application/pdf",
-                "PDF dummy content for unit test".getBytes()
+                "%PDF-1.4 dummy content for unit test".getBytes()
         );
 
         mockMvc.perform(multipart("/api/documents/analyze")
@@ -114,7 +114,7 @@ class DocumentControllerTest {
                 "file",
                 "valid.pdf",
                 "application/pdf",
-                "PDF dummy content".getBytes()
+                "%PDF-1.4 dummy content".getBytes()
         );
 
         mockMvc.perform(multipart("/api/documents/analyze").file(file)
