@@ -1,3 +1,4 @@
+import re
 import time
 import uuid
 from datetime import datetime, timezone
@@ -179,6 +180,12 @@ class AIOrchestrator:
         """Extracts text, chunks, topics, and indexes vectors in FAISS."""
         analysis_res, chunks = self.document_svc.process_document(file_path, document_id=document_id)
         self.rag_svc.index_chunks(analysis_res.document_id, chunks)
+        self.rag_svc.store_document_metadata(analysis_res.document_id, {
+            "filename": analysis_res.filename,
+            "topics_detected": analysis_res.topics_detected,
+            "extracted_competencies": analysis_res.extracted_competencies,
+            "competency_mappings": [m.model_dump() for m in analysis_res.competency_mappings],
+        })
         return analysis_res
 
     def generate_quiz(self, request: QuizGenerateRequest) -> QuizGenerateResponse:
@@ -223,8 +230,6 @@ class AIOrchestrator:
             target_comp = preliminary_eval.question_breakdown[0].competency
         elif preliminary_eval.competency_scores:
             target_comp = next(iter(preliminary_eval.competency_scores.keys()))
-        else:
-            target_comp = "Data Visualization"
 
         if target_comp and (request.previous_score is not None or request.learner_id is not None):
             prev_score = request.previous_score if request.previous_score is not None else 45.0
@@ -302,8 +307,36 @@ class AIOrchestrator:
 
         cycle_id = f"CYCLE-{uuid.uuid4().hex[:8].upper()}"
         start_time = time.time()
+        start_perf = time.perf_counter()
         stage_records: list[StageExecutionRecord] = []
         timings: dict[str, float] = {}
+
+        assess_llm = getattr(self.assessment_svc, "llm", None)
+        quiz_llm = getattr(self.quiz_svc, "llm", None)
+        fb_llm = getattr(self.feedback_svc, "llm", None)
+        assess_provider_name = assess_llm.provider_name if assess_llm else "mock"
+        quiz_provider_name = quiz_llm.provider_name if quiz_llm else "mock"
+        fb_provider_name = fb_llm.provider_name if fb_llm else "mock"
+
+        assess_exec_type = "DETERMINISTIC_MOCK" if assess_provider_name == "mock" else f"AI_SERVICE ({assess_provider_name.upper()})"
+        quiz_exec_type = "DETERMINISTIC_MOCK" if quiz_provider_name == "mock" else f"AI_SERVICE ({quiz_provider_name.upper()})"
+        fb_exec_type = "DETERMINISTIC_MOCK" if fb_provider_name == "mock" else f"AI_SERVICE ({fb_provider_name.upper()})"
+        rag_exec_type = (
+            "AI_SEMANTIC (LOCAL_EMBEDDING)"
+            if self.rag_svc.embedder.provider_type == "local"
+            else f"AI_SEMANTIC ({self.rag_svc.embedder.provider_type.upper()})"
+        )
+        orchestration_metadata = {
+            "llm_provider": assess_provider_name,
+            "quiz_llm_provider": quiz_provider_name,
+            "feedback_llm_provider": fb_provider_name,
+            "embedding_provider": self.rag_svc.embedder.provider_type,
+            "is_simulated_llm": (assess_provider_name == "mock" and quiz_provider_name == "mock"),
+            "service_boundary": "karmalearn-ai-inprocess"
+        }
+
+        baseline_competencies = dict(request.current_competencies or {})
+        assessed_competencies: dict[str, float] = {}
 
         profile = LearnerProfile(
             learner_id=request.learner_id,
@@ -311,7 +344,7 @@ class AIOrchestrator:
             role=request.role,
             department=request.department,
             experience_years=request.experience_years,
-            current_competencies=request.current_competencies
+            current_competencies=baseline_competencies
         )
 
         def record_stage(
@@ -319,9 +352,13 @@ class AIOrchestrator:
             execution_type: str,
             stage_start_t: float,
             status: str = "completed",
-            details: Optional[dict[str, Any]] = None
+            details: Optional[dict[str, Any]] = None,
+            stage_perf_t: Optional[float] = None
         ):
-            dur_ms = round((time.time() - stage_start_t) * 1000.0, 2)
+            dur_ms = round(
+                ((time.perf_counter() - stage_perf_t) if stage_perf_t is not None else (time.time() - stage_start_t)) * 1000.0,
+                2
+            )
             timings[stage_name] = dur_ms
             stage_records.append(StageExecutionRecord(
                 stage_name=stage_name,
@@ -335,39 +372,43 @@ class AIOrchestrator:
 
         log_stage("CONTINUOUS_CYCLE_START", "initiated", {"cycle_id": cycle_id, "learner": request.learner_name})
 
-        # --- STAGE 1: ASSESSMENT_GENERATION (AI) ---
-        s_start = time.time()
+        # --- STAGE 1: ASSESSMENT_GENERATION ---
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             gen_req = AssessmentGenerateRequest(
                 role=request.role,
                 department=request.department,
                 experience_years=request.experience_years,
-                current_competencies=request.current_competencies,
+                current_competencies=baseline_competencies,
                 question_count=request.assessment_question_count
             )
             assessment = self.generate_assessment(gen_req)
-            record_stage("ASSESSMENT_GENERATION", "AI", s_start, "completed", {
+            record_stage("ASSESSMENT_GENERATION", assess_exec_type, s_start, "completed", {
                 "assessment_id": assessment.assessment_id,
                 "total_questions": assessment.total_questions,
-                "blueprint": assessment.blueprint
-            })
+                "blueprint": assessment.blueprint,
+                "llm_provider": assess_provider_name
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage ASSESSMENT_GENERATION failed: {e}")
-            record_stage("ASSESSMENT_GENERATION", "AI", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("ASSESSMENT_GENERATION", assess_exec_type, s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 cycle_status="failed",
                 failed_stage="ASSESSMENT_GENERATION",
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during assessment generation: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 2: ASSESSMENT_EVALUATION (DETERMINISTIC) ---
-        s_start = time.time()
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             answers = {}
             for i, q in enumerate(assessment.questions):
@@ -385,32 +426,39 @@ class AIOrchestrator:
                 answers=answers
             )
             assessment_result = self.evaluate_assessment(eval_req, questions=assessment.questions)
+            assessed_competencies = dict(assessment_result.competency_scores or {})
             record_stage("ASSESSMENT_EVALUATION", "DETERMINISTIC", s_start, "completed", {
                 "score": assessment_result.total_score,
                 "max_score": assessment_result.max_score,
                 "accuracy_percent": assessment_result.accuracy_percent,
+                "competency_scores": assessed_competencies,
                 "strategy": request.answer_strategy
-            })
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage ASSESSMENT_EVALUATION failed: {e}")
-            record_stage("ASSESSMENT_EVALUATION", "DETERMINISTIC", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("ASSESSMENT_EVALUATION", "DETERMINISTIC", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 cycle_status="failed",
                 failed_stage="ASSESSMENT_EVALUATION",
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during assessment evaluation: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 3: COMPETENCY_ANALYSIS (HYBRID) ---
-        s_start = time.time()
+        # Explicit evidence propagation: baseline scores are updated with newly evaluated assessment scores.
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
-            effective_scores = dict(request.current_competencies) if request.current_competencies else assessment_result.competency_scores
+            effective_scores = dict(baseline_competencies)
+            effective_scores.update(assessed_competencies)
             comp_req = CompetencyAnalyzeRequest(
                 role=request.role,
                 current_scores=effective_scores
@@ -419,15 +467,20 @@ class AIOrchestrator:
             record_stage("COMPETENCY_ANALYSIS", "HYBRID", s_start, "completed", {
                 "gaps_count": len(initial_competency_analysis.gaps),
                 "top_gap": initial_competency_analysis.gaps[0].competency if initial_competency_analysis.gaps else None,
-                "assessment_accuracy": assessment_result.accuracy_percent
-            })
+                "assessment_accuracy": assessment_result.accuracy_percent,
+                "baseline_competencies": baseline_competencies,
+                "assessed_competencies": assessed_competencies,
+                "effective_scores": effective_scores
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage COMPETENCY_ANALYSIS failed: {e}")
-            record_stage("COMPETENCY_ANALYSIS", "HYBRID", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("COMPETENCY_ANALYSIS", "HYBRID", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 cycle_status="failed",
@@ -435,11 +488,12 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during competency analysis: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 4: LEARNING_RECOMMENDATION (HYBRID) ---
-        s_start = time.time()
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             initial_gaps = {g.competency: g.gap for g in initial_competency_analysis.gaps}
             rec_req = LearningRecommendRequest(
@@ -450,16 +504,19 @@ class AIOrchestrator:
             )
             initial_learning_path = self.generate_learning_path(rec_req)
             record_stage("LEARNING_RECOMMENDATION", "HYBRID", s_start, "completed", {
+                "recommendation_mode": initial_learning_path.recommendation_mode,
                 "total_recommended_hours": initial_learning_path.total_recommended_hours,
                 "top_track": initial_learning_path.learning_paths[0].competency if initial_learning_path.learning_paths else None
-            })
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage LEARNING_RECOMMENDATION failed: {e}")
-            record_stage("LEARNING_RECOMMENDATION", "HYBRID", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("LEARNING_RECOMMENDATION", "HYBRID", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -468,15 +525,13 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during learning recommendation: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 5: DOCUMENT_ANALYSIS (HYBRID) ---
-        s_start = time.time()
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
-            top_gap_item = initial_competency_analysis.gaps[0] if initial_competency_analysis.gaps else None
-            target_competency = kwargs.get("target_competency") or (top_gap_item.competency if top_gap_item else "Data Visualization")
-
             candidate_paths = []
             if request.demo_document:
                 req_doc = Path(request.demo_document)
@@ -486,26 +541,42 @@ class AIOrchestrator:
             else:
                 candidate_paths.append(settings.SAMPLE_DOCS_DIR / "Introduction_to_Data_Visualization.pdf")
 
-
             doc_path = next((p for p in candidate_paths if p.exists() and p.is_file()), None)
             if not doc_path:
                 raise FileNotFoundError(f"Document not found for RAG processing: {request.demo_document}")
 
             document_analysis = self.analyze_document(doc_path)
             selected_document = doc_path.name
+
+            # Target competency MUST come from document analysis (or explicit override), NEVER an unrelated gap or hardcoded default
+            doc_competency = (
+                document_analysis.competency_mappings[0].competency
+                if document_analysis.competency_mappings
+                else (document_analysis.extracted_competencies[0] if document_analysis.extracted_competencies else None)
+            )
+            target_competency = kwargs.get("target_competency") or doc_competency
+            if not target_competency:
+                raise ValueError(
+                    f"Analyzed document '{selected_document}' could not be mapped to any competency in the framework."
+                )
+
             record_stage("DOCUMENT_ANALYSIS", "HYBRID", s_start, "completed", {
                 "document_id": document_analysis.document_id,
                 "file_name": doc_path.name,
                 "total_chunks": document_analysis.total_chunks,
-                "topics_detected": document_analysis.topics_detected
-            })
+                "topics_detected": document_analysis.topics_detected,
+                "mapped_competency": doc_competency,
+                "target_competency": target_competency
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage DOCUMENT_ANALYSIS failed: {e}")
-            record_stage("DOCUMENT_ANALYSIS", "HYBRID", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("DOCUMENT_ANALYSIS", "HYBRID", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -515,22 +586,32 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during document analysis: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
-        # --- STAGE 6: RAG_RETRIEVAL (AI/SEMANTIC) ---
-        s_start = time.time()
+        # --- STAGE 6: RAG_RETRIEVAL ---
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
-            search_terms = [target_competency]
-            if document_analysis.topics_detected:
-                search_terms.extend(document_analysis.topics_detected[:3])
+            target_topic = document_analysis.topics_detected[0] if document_analysis.topics_detected else target_competency
+            topic_terms = [
+                re.sub(r"\b[A-Z]{1,4}\d{2,4}[A-Z0-9]*\b", "", t, flags=re.IGNORECASE).strip()
+                for t in (document_analysis.topics_detected or [target_topic])
+            ]
+            search_terms = list(dict.fromkeys([p for p in [*topic_terms, target_competency] if p]))
             retrieval_query = " ".join(search_terms)
 
             retrieved_scored = self.rag_svc.retrieve_chunks_with_scores(
                 document_analysis.document_id,
                 retrieval_query,
-                top_k=3
+                top_k=max(10, request.quiz_question_count * 4)
             )
+            positive_scored = [(c, s) for c, s in retrieved_scored if s > 0.0]
+            if positive_scored:
+                retrieved_scored = positive_scored
+            if not retrieved_scored:
+                raise ValueError(f"RAG retrieval returned zero chunks for document '{document_analysis.document_id}'.")
+
             rag_retrieval = [
                 RAGRetrievalItem(
                     chunk_id=c.chunk_id,
@@ -540,18 +621,22 @@ class AIOrchestrator:
                 )
                 for c, s in retrieved_scored
             ]
-            record_stage("RAG_RETRIEVAL", "AI/SEMANTIC", s_start, "completed", {
+            retrieved_chunk_ids = [item.chunk_id for item in rag_retrieval]
+            record_stage("RAG_RETRIEVAL", rag_exec_type, s_start, "completed", {
                 "query": retrieval_query,
                 "retrieved_count": len(rag_retrieval),
+                "retrieved_chunk_ids": retrieved_chunk_ids,
                 "top_score": rag_retrieval[0].similarity_score if rag_retrieval else 0.0
-            })
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage RAG_RETRIEVAL failed: {e}")
-            record_stage("RAG_RETRIEVAL", "AI/SEMANTIC", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("RAG_RETRIEVAL", rag_exec_type, s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -563,34 +648,47 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during RAG retrieval: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
-        # --- STAGE 7: QUIZ_GENERATION (AI) ---
-        s_start = time.time()
+        # --- STAGE 7: QUIZ_GENERATION ---
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
-            target_topic = document_analysis.topics_detected[0] if document_analysis.topics_detected else target_competency
             quiz_req = QuizGenerateRequest(
                 document_id=document_analysis.document_id,
+                learner_id=request.learner_id,
                 topic=target_topic,
                 competency=target_competency,
                 difficulty="medium",
                 question_count=request.quiz_question_count
             )
             quiz = self.generate_quiz(quiz_req)
-            record_stage("QUIZ_GENERATION", "AI", s_start, "completed", {
+            used_chunk_ids = sorted({cid for q in quiz.questions for cid in q.source_chunk_ids})
+            retrieved_set = set(retrieved_chunk_ids)
+            missing_provenance = [cid for cid in used_chunk_ids if cid not in retrieved_set]
+            if missing_provenance:
+                raise ValueError(
+                    f"Quiz source provenance mismatch: chunks {missing_provenance} were not in Stage 6 RAG retrieval set."
+                )
+
+            record_stage("QUIZ_GENERATION", quiz_exec_type, s_start, "completed", {
                 "quiz_id": quiz.quiz_id,
                 "total_questions": quiz.total_questions,
                 "competency": quiz.competency,
-                "topic": quiz.topic
-            })
+                "topic": quiz.topic,
+                "used_source_chunk_ids": used_chunk_ids,
+                "llm_provider": quiz_provider_name
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage QUIZ_GENERATION failed: {e}")
-            record_stage("QUIZ_GENERATION", "AI", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("QUIZ_GENERATION", quiz_exec_type, s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -603,11 +701,12 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during quiz generation: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 8: QUIZ_EVALUATION (DETERMINISTIC) ---
-        s_start = time.time()
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             quiz_answers = {}
             for i, q in enumerate(quiz.questions):
@@ -618,6 +717,8 @@ class AIOrchestrator:
 
             q_eval_req = QuizEvaluateRequest(
                 quiz_id=quiz.quiz_id,
+                learner_id=request.learner_id,
+                previous_score=effective_scores.get(target_competency, 50.0),
                 answers=quiz_answers,
                 questions=quiz.questions
             )
@@ -625,15 +726,18 @@ class AIOrchestrator:
             record_stage("QUIZ_EVALUATION", "DETERMINISTIC", s_start, "completed", {
                 "score": quiz_result.score,
                 "total_questions": quiz_result.total_questions,
-                "accuracy_percent": quiz_result.accuracy_percent
-            })
+                "accuracy_percent": quiz_result.accuracy_percent,
+                "competency_scores": quiz_result.competency_scores
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage QUIZ_EVALUATION failed: {e}")
-            record_stage("QUIZ_EVALUATION", "DETERMINISTIC", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("QUIZ_EVALUATION", "DETERMINISTIC", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -647,25 +751,28 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during quiz evaluation: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
-        # --- STAGE 9: AI_FEEDBACK (AI) ---
-        s_start = time.time()
+        # --- STAGE 9: AI_FEEDBACK ---
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             ai_feedback = quiz_result.feedback
-            record_stage("AI_FEEDBACK", "AI", s_start, "completed", {
+            record_stage("AI_FEEDBACK", fb_exec_type, s_start, "completed", {
                 "strengths_count": len(ai_feedback.strengths),
                 "weaknesses_count": len(ai_feedback.weaknesses),
                 "suggested_next_step": ai_feedback.suggested_next_step[:80] if ai_feedback.suggested_next_step else ""
-            })
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage AI_FEEDBACK failed: {e}")
-            record_stage("AI_FEEDBACK", "AI", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("AI_FEEDBACK", fb_exec_type, s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -680,11 +787,12 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during AI feedback: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 10: COMPETENCY_UPDATE (DETERMINISTIC / MODEL-BASED) ---
-        s_start = time.time()
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             old_score = effective_scores.get(target_competency, 50.0)
             update_req = CompetencyUpdateRequest(
@@ -707,14 +815,16 @@ class AIOrchestrator:
                 "gain": competency_update.learning_gain,
                 "after": competency_update.new_score,
                 "model": competency_update.model_name
-            })
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage COMPETENCY_UPDATE failed: {e}")
-            record_stage("COMPETENCY_UPDATE", "DETERMINISTIC / MODEL-BASED", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("COMPETENCY_UPDATE", "DETERMINISTIC / MODEL-BASED", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -730,28 +840,33 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during competency update: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 11: FINAL_GAP_ANALYSIS (HYBRID) ---
-        s_start = time.time()
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             final_comp_req = CompetencyAnalyzeRequest(
                 role=request.role,
                 current_scores=updated_competency_profile
             )
             final_competency_analysis = self.run_competency_analysis(final_comp_req)
+            positive_final = [g for g in final_competency_analysis.gaps if g.gap > 0]
             record_stage("FINAL_GAP_ANALYSIS", "HYBRID", s_start, "completed", {
                 "gaps_count": len(final_competency_analysis.gaps),
-                "new_top_gap": final_competency_analysis.gaps[0].competency if final_competency_analysis.gaps else None
-            })
+                "positive_gaps_count": len(positive_final),
+                "new_top_gap": positive_final[0].competency if positive_final else None
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage FINAL_GAP_ANALYSIS failed: {e}")
-            record_stage("FINAL_GAP_ANALYSIS", "HYBRID", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("FINAL_GAP_ANALYSIS", "HYBRID", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -769,11 +884,12 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during final gap analysis: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- STAGE 12: FINAL_RECOMMENDATION (HYBRID) ---
-        s_start = time.time()
+        s_start, s_perf = time.time(), time.perf_counter()
         try:
             new_gaps = {g.competency: g.gap for g in final_competency_analysis.gaps}
             final_rec_req = LearningRecommendRequest(
@@ -784,16 +900,19 @@ class AIOrchestrator:
             )
             updated_learning_path = self.generate_learning_path(final_rec_req)
             record_stage("FINAL_RECOMMENDATION", "HYBRID", s_start, "completed", {
+                "recommendation_mode": updated_learning_path.recommendation_mode,
                 "total_recommended_hours": updated_learning_path.total_recommended_hours,
                 "new_top_track": updated_learning_path.learning_paths[0].competency if updated_learning_path.learning_paths else None
-            })
+            }, stage_perf_t=s_perf)
         except Exception as e:
             logger.error(f"Stage FINAL_RECOMMENDATION failed: {e}")
-            record_stage("FINAL_RECOMMENDATION", "HYBRID", s_start, "failed", {"error": str(e)})
-            timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+            record_stage("FINAL_RECOMMENDATION", "HYBRID", s_start, "failed", {"error": str(e)}, stage_perf_t=s_perf)
+            timings["total_duration_ms"] = round((time.perf_counter() - start_perf) * 1000.0, 2)
             return ContinuousLearningCycleResponse(
                 cycle_id=cycle_id,
                 learner_profile=profile,
+                baseline_competencies=baseline_competencies,
+                assessed_competencies=assessed_competencies,
                 assessment=assessment,
                 assessment_result=assessment_result,
                 initial_competency_analysis=initial_competency_analysis,
@@ -812,22 +931,66 @@ class AIOrchestrator:
                 error_message=str(e),
                 cycle_summary=f"Cycle failed during final recommendation: {str(e)}",
                 stage_records=stage_records,
-                timings=timings
+                timings=timings,
+                orchestration_metadata=orchestration_metadata
             )
 
         # --- CYCLE COMPLETE ---
-        timings["total_duration_ms"] = round((time.time() - start_time) * 1000.0, 2)
+        ai_dur_ms = round((time.perf_counter() - start_perf) * 1000.0, 2)
+        timings["ai_internal_duration_ms"] = ai_dur_ms
+        timings["total_duration_ms"] = ai_dur_ms
 
-        new_gap_item = next((g for g in final_competency_analysis.gaps if g.competency == target_competency), None)
-        new_gap_val = new_gap_item.gap if new_gap_item else (80.0 - competency_update.new_score)
-        new_priority = new_gap_item.priority.value if new_gap_item else "MEDIUM"
-        initial_gap_val = top_gap_item.gap if top_gap_item else 35.0
+        initial_target_gap_item = next(
+            (g for g in initial_competency_analysis.gaps if g.competency == target_competency),
+            None
+        )
+        new_gap_item = next(
+            (g for g in final_competency_analysis.gaps if g.competency == target_competency),
+            None
+        )
+        initial_gap_val = initial_target_gap_item.gap if initial_target_gap_item else 0.0
+        new_gap_val = new_gap_item.gap if new_gap_item else 0.0
+        new_priority = new_gap_item.priority.value if new_gap_item else "LOW"
+
+        if initial_gap_val > 0 and new_gap_val < initial_gap_val:
+            gap_clause = f"Deficiency gap reduced from {initial_gap_val:.1f} to {new_gap_val:.1f} ({new_priority})."
+        elif new_gap_val <= 0:
+            gap_clause = (
+                f"Gap maintained at {new_gap_val:.1f} "
+                f"({abs(new_gap_val):.1f} points above the required baseline, {new_priority})."
+            )
+        else:
+            gap_clause = f"Gap stands at {new_gap_val:.1f} ({new_priority})."
+
+        positive_final_gaps = [g for g in final_competency_analysis.gaps if g.gap > 0]
+        if positive_final_gaps:
+            top_pos = positive_final_gaps[0]
+            top_track = (
+                updated_learning_path.learning_paths[0].competency
+                if updated_learning_path.learning_paths
+                else top_pos.competency
+            )
+            next_clause = (
+                f"Top remaining deficiency is '{top_pos.competency}' (gap {top_pos.gap:.1f}); "
+                f"updated learning path prioritizes '{top_track}'."
+            )
+        else:
+            next_clause = (
+                "All evaluated competencies meet or exceed role benchmarks (no positive deficiency gaps remaining); "
+                f"recommended {updated_learning_path.recommendation_mode.lower()} track: "
+                f"'{updated_learning_path.learning_paths[0].competency if updated_learning_path.learning_paths else 'None'}'."
+            )
+
+        score_clause = (
+            f"Target competency '{target_competency}' increased from {old_score:.1f}% to "
+            f"{competency_update.new_score:.1f}% (+{competency_update.learning_gain:.1f}% gain)."
+            if competency_update.learning_gain > 0
+            else f"Target competency '{target_competency}' remained at {competency_update.new_score:.1f}% (0.0% gain)."
+        )
 
         cycle_summary = (
-            f"Continuous learning cycle completed successfully for {request.learner_name} ({request.role}). "
-            f"Target competency '{target_competency}' increased from {old_score:.0f}% to {competency_update.new_score:.0f}% "
-            f"(+{competency_update.learning_gain:.0f}% gain). Gap reduced from {initial_gap_val:.0f} to {new_gap_val:.0f} ({new_priority}). "
-            f"Updated learning path reprioritized '{final_competency_analysis.gaps[0].competency}' as the top development area."
+            f"Continuous learning cycle completed for {request.learner_name} ({request.role}). "
+            f"{score_clause} {gap_clause} {next_clause}"
         )
 
         log_stage("CONTINUOUS_CYCLE_COMPLETE", "completed", {
@@ -841,6 +1004,8 @@ class AIOrchestrator:
         return ContinuousLearningCycleResponse(
             cycle_id=cycle_id,
             learner_profile=profile,
+            baseline_competencies=baseline_competencies,
+            assessed_competencies=assessed_competencies,
             assessment=assessment,
             assessment_result=assessment_result,
             initial_competency_analysis=initial_competency_analysis,
@@ -858,7 +1023,8 @@ class AIOrchestrator:
             cycle_summary=cycle_summary,
             cycle_status="completed",
             stage_records=stage_records,
-            timings=timings
+            timings=timings,
+            orchestration_metadata=orchestration_metadata
         )
 
 

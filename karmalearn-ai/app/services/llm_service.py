@@ -468,15 +468,7 @@ class MockLLMProvider(LLMProvider):
         if found_topics:
             return {"topics": found_topics[:6]}
 
-        return {
-            "topics": [
-                "Bar Charts",
-                "Pie Charts",
-                "Histograms",
-                "Scatter Plots",
-                "Data Interpretation"
-            ]
-        }
+        return {"topics": []}
 
     def _mock_grounded_mcqs(self, prompt: str) -> dict[str, Any]:
         """Returns grounded MCQs tied strictly to document text, parsing source chunks dynamically if present."""
@@ -491,9 +483,9 @@ class MockLLMProvider(LLMProvider):
         count_match = re.search(r"Generate exactly (\d+) Multiple Choice Questions", prompt, re.IGNORECASE)
         target_count = int(count_match.group(1)) if count_match else 5
         comp_match = re.search(r"competency '([^']+)'", prompt, re.IGNORECASE)
-        target_comp = comp_match.group(1) if comp_match else "Data Visualization"
+        target_comp = comp_match.group(1) if comp_match else ""
         topic_match = re.search(r"topic '([^']+)'", prompt, re.IGNORECASE)
-        target_topic = topic_match.group(1) if topic_match else "Data Visualization"
+        target_topic = topic_match.group(1) if topic_match else ""
         is_dataviz = (target_comp.lower() == "data visualization" or "data visualization" in target_topic.lower())
 
         CHART_PURPOSE_DISTRACTORS = [
@@ -612,7 +604,7 @@ class MockLLMProvider(LLMProvider):
             if len(words) < 4:
                 return False
             last_word = words[-1].strip(".,!?;:\"'()[]{}").lower()
-            if len(last_word) <= 2 and last_word not in {"in", "on", "to", "at", "by", "up", "no", "if", "or", "an", "as", "is", "it", "us", "we", "my", "he", "so", "do", "go", "me", "am"}:
+            if len(last_word) <= 2 and not last_word.isdigit() and last_word not in {"in", "on", "to", "at", "by", "up", "no", "if", "or", "an", "as", "is", "it", "us", "we", "my", "he", "so", "do", "go", "me", "am"}:
                 return False
             if re.search(r"\b[A-Z]{1,4}\d{2,4}\b", t, re.I):
                 return False
@@ -640,31 +632,60 @@ class MockLLMProvider(LLMProvider):
                     if not quote_tokens or (matched / len(quote_tokens)) < 0.60:
                         return False
 
-            # 3. Strict answer-to-quote token overlap (>= 40%)
+            # 3. Strict answer-to-quote token overlap & unsupported addition guard (aligns with validators.py)
             grounding_stopwords = {
                 "the", "a", "an", "in", "on", "of", "and", "or", "is", "to", "for", "with",
                 "best", "used", "which", "what", "that", "this", "from", "are", "were", "following",
                 "when", "where", "how", "why", "can", "could", "will", "would", "should", "does",
                 "such", "as", "it", "its", "into", "onto", "across", "within", "without"
             }
+            framing_words = {
+                "allows", "allow", "using", "use", "including", "include", "provides", "provide",
+                "prevent", "prevents", "displaying", "display", "plotting", "plot", "comparing",
+                "compare", "grouping", "group", "showing", "show", "representing", "represent",
+                "conveying", "convey", "always", "executed", "execute", "occurs", "occur",
+                "takes", "take", "splits", "split", "terminates", "terminate", "making", "make",
+                "drawing", "draw", "performing", "perform", "based", "only", "more", "less",
+                "than", "each", "both", "rather", "instead", "most", "least", "very", "well",
+                "between", "among", "during", "before", "after", "must", "may", "might"
+            }
             correct_text = c.get("correct", "").strip().lower()
             ans_tokens = [
                 w for w in re.findall(r"\b\w{3,}\b", correct_text)
                 if w not in grounding_stopwords
             ]
+            quote_tok_set = set(re.findall(r"\b\w{3,}\b", clean_quote))
+
+            def _tok_in_quote(tok: str) -> bool:
+                if tok in clean_quote or tok in quote_tok_set:
+                    return True
+                if len(tok) >= 4:
+                    pfx = tok[:4]
+                    if any(qt.startswith(pfx) for qt in quote_tok_set if len(qt) >= 4):
+                        return True
+                return False
+
             if ans_tokens:
-                matched_in_quote = sum(1 for w in ans_tokens if w in clean_quote)
-                if (matched_in_quote / len(ans_tokens)) < 0.40:
+                matched_in_quote = sum(1 for w in ans_tokens if _tok_in_quote(w))
+                if (matched_in_quote / len(ans_tokens)) < 0.45:
                     return False
+                factual_tokens = [w for w in ans_tokens if w not in framing_words]
+                if factual_tokens:
+                    unsupported = [w for w in factual_tokens if not _tok_in_quote(w)]
+                    factual_ratio = 1.0 - (len(unsupported) / len(factual_tokens))
+                    if factual_ratio < 0.65:
+                        return False
+                    if len(factual_tokens) >= 4 and len(unsupported) >= 2 and (len(unsupported) / len(factual_tokens)) > 0.20:
+                        return False
 
             return True
 
         def _sanitize_concept(term: str) -> str:
             clean = term.strip().strip(":-.,")
+            # Strip trailing port/version parenthetical qualifier from concept name while keeping it in source_quote
+            clean = re.sub(r"\s*\([^)]{1,30}\)\s*$", "", clean).strip()
             clean = re.sub(r"^(?:f\s+)?data\s+visualization\s+", "", clean, flags=re.I).strip()
-            clean = re.sub(r"^[A-Z]{2,15}\s+(?:data\s+visualization\s+)?", "", clean)
-            clean = re.sub(r"^(?:creating|interpreting|understanding|building|designing|using)\s+(?:a\s+|an\s+)?", "", clean, flags=re.I).strip()
-            clean = re.sub(r"^(?:a\s+|an\s+|the\s+)", "", clean, flags=re.I).strip()
+            clean = re.sub(r"^(?:every|each|an?|the)\s+", "", clean, flags=re.I).strip()
             clean = re.sub(r"([A-Za-z0-9]+)\s+\1\b", r"\1", clean, flags=re.I)
             clean = re.sub(r"([A-Za-z0-9]+)-\1\b", r"\1", clean, flags=re.I)
             return clean
@@ -674,11 +695,13 @@ class MockLLMProvider(LLMProvider):
             words = clean.split()
             if not (1 <= len(words) <= 4):
                 return False
-            if len(clean) < 3 or len(clean) > 35:
+            if len(clean) < 2 or len(clean) > 40:
                 return False
-            if re.search(r"\b[A-Z]{1,4}\d{2,4}\b", clean, re.I):
+            if re.search(r"\b[A-Z]{1,4}\d{2,4}[A-Z]{1,4}\d{2,4}\b", clean, re.I):
                 return False
-            if re.search(r"\d", clean) and not re.search(r"\b3d\b", clean, re.I):
+            if re.match(r"^(?:unit|chapter|section|slide|page|step|module|part)\s+[ivx\d]+$", clean, re.I):
+                return False
+            if re.search(r"^\d+$", clean):
                 return False
             if clean.lower() in PROCEDURAL_WORDS or clean.lower() in ADJECTIVE_WORDS:
                 return False
@@ -734,7 +757,7 @@ class MockLLMProvider(LLMProvider):
             d = defn.strip().rstrip(".,; ")
             if not _is_complete_proposition(d):
                 return False
-            if ":" in d or ";" in d:
+            if d.endswith((":", ";")):
                 return False
             if re.search(r"[:\-]\s*\d*$", d):
                 return False
@@ -751,13 +774,17 @@ class MockLLMProvider(LLMProvider):
             return True
 
         IS_BULLET = re.compile(r"^\s*(?:[➢•·–—\-*→\u27a2\u2022\u25b6\u25c6\u25aa\u2756❖]+|\d+(?:\.\d+)*[.)]?|[a-zA-Z][.)])\s*")
-        IS_CODE = re.compile(r"^\s*(?:#|>>>|def\b|class\b|import\b|from\b|try:|except\b|finally:|while\b|for\b|with\b|if\b|elif\b|else:|print\(|assert\b|[a-zA-Z_]\w*\s*=\s*|\w+\.\w+\()")
+        IS_CODE = re.compile(r"^\s*(?:#|>>>|def\b|class\b|import\b|from\b|try:|except\b|finally:|while\b|for\b|with\b|if\b|elif\b|else:|print\(|assert\b|[a-z_][a-z0-9_]*\s*=\s*(?:\d+|['\"\[{(]|[a-z_][a-z0-9_.]*\()|\w+\.\w+\()")
         IS_MODE = re.compile(r"^(?:[rwax]\+?|[tb])\s*:", re.I)
-        VERBS = {'is', 'are', 'was', 'were', 'has', 'have', 'can', 'will', 'does', 'occur', 'occurs', 'contains', 'supports', 'performs', 'takes'}
+        VERBS = {'is', 'are', 'was', 'were', 'has', 'have', 'can', 'will', 'does', 'occur', 'occurs', 'contains', 'supports', 'performs', 'takes', 'provides', 'uses', 'runs', 'maps', 'translates'}
 
         def is_heading(line: str) -> bool:
             l = line.strip()
             if l.endswith((".", "!", "?", ";")):
+                return False
+            if re.match(r"^(?:unit|chapter|section|part|module)\s+[ivx\d]+(?:\s*[:\-]|$)", l, re.I):
+                return len(l.split()) <= 10
+            if "=" in l or ":" in l:
                 return False
             words = [w.lower() for w in re.findall(r"\b\w+\b", l)]
             if 1 <= len(words) <= 6 and not any(v in words for v in VERBS):
@@ -768,11 +795,11 @@ class MockLLMProvider(LLMProvider):
             raw_lines = [l.strip() for l in ctext.splitlines() if l.strip()]
             unwrapped: list[str] = []
             for rl in raw_lines:
-                if re.search(r"\b[A-Z]{1,4}\d{2,4}[A-Z0-9]*\b", rl, re.I):
+                if re.search(r"\b[A-Z]{1,4}\d{2,4}[A-Z]{1,4}\d{2,4}\b", rl, re.I):
                     continue
                 if re.search(r"\b(?:prepared by|department of|kpriet|course code|lecture notes|syllabus)\b", rl, re.I):
                     continue
-                if re.search(r"\b(?:unit\s+[ivx\d]+|chapter\s+\d+|section\s+\d+)\s*[:\-]?\s*overview\b", rl, re.I):
+                if re.search(r"^(?:unit\s+[ivx\d]+|chapter\s+\d+|section\s+\d+)\s*[:\-]?\s*(?:overview|introduction)?\s*$", rl, re.I):
                     continue
 
                 is_bullet = bool(IS_BULLET.search(rl))
@@ -801,8 +828,13 @@ class MockLLMProvider(LLMProvider):
             for cid, page_str, topic_str, ctext in matches:
                 p_num = int(page_str)
                 unwrapped = unwrap_chunk_lines(ctext)
-                full_text = " ".join(unwrapped)
-                sentences = [s.strip() for s in re.split(r"(?<=[.?!])\s+", full_text) if len(s.strip()) >= 20]
+                sentences = []
+                for u in unwrapped:
+                    if is_heading(u):
+                        continue
+                    for seg in re.split(r"(?<=[.?!])\s+", u):
+                        if len(seg.strip()) >= 20:
+                            sentences.append(seg.strip())
 
                 if is_dataviz:
                     # 1. Bar Chart Superiority
@@ -830,7 +862,7 @@ class MockLLMProvider(LLMProvider):
                         candidates.append({
                             "concept": "Optimal chart standard",
                             "question": "Which chart is the optimal standard when comparing values across more than five discrete categories?",
-                            "correct": "Horizontal or vertical bar charts with aligned baselines",
+                            "correct": "Horizontal or vertical bar charts as the optimal standard",
                             "explanation": f"According to source documentation: '{s_opt.strip()}'.",
                             "source_quote": s_opt.strip(),
                             "distractors": [
@@ -1032,12 +1064,16 @@ class MockLLMProvider(LLMProvider):
                         })
 
                     # 10. Publication Integrity & Mandatory Elements
-                    s_integ = next((s for s in sentences if ("publication integrity" in s.lower() or "integrity" in s.lower() or "mandatory" in s.lower()) and any(w in s.lower() for w in ["citing", "units", "sources", "reference period", "must include", "zero baseline"])), None)
+                    s_integ = next((s for s in sentences if ("publication integrity" in s.lower() or "integrity in official graphics" in s.lower() or "mandatory" in s.lower()) and any(w in s.lower() for w in ["citing", "units", "sources", "reference period", "must include", "zero baseline"])), None)
                     if s_integ and _is_complete_proposition(s_integ):
+                        if "reference period" in s_integ.lower() or "citing" in s_integ.lower():
+                            integ_ans = "Explicitly citing data sources, reference periods, and units of measurement"
+                        else:
+                            integ_ans = "Honest zero baselines, explicit units of measure, and source citations"
                         candidates.append({
                             "concept": "Publication integrity",
                             "question": "Which practice is mandatory for maintaining publication integrity in official statistical charts?",
-                            "correct": "Explicitly citing data sources, reference periods, and units of measurement" if ("reference period" in s_integ.lower() or "citing" in s_integ.lower()) else "Including clear titles, honest zero baselines, explicit units of measure, and data source citations",
+                            "correct": integ_ans,
                             "explanation": f"According to source documentation: '{s_integ.strip()}'.",
                             "source_quote": s_integ.strip(),
                             "distractors": [
@@ -1396,10 +1432,30 @@ class MockLLMProvider(LLMProvider):
                             "family": "BEHAVIOR_RULE"
                         })
 
-                # Concept Extraction: Pattern A (Term: Definition) and Pattern B (Equative)
+                # Concept Extraction: Pattern A (Term: Definition), Pattern B (Equative 'Term = Def'), Pattern C (Term [qualifier] is/verb Def), Pattern D (Declarative Factual Sentences)
                 scan_units = list(unwrapped)
                 for unit in scan_units:
-                    for m_col in re.finditer(r"(?:^|(?<=[.?!;]))\s*([A-Z][A-Za-z0-9\s/\-]{2,30}):\s*([A-Z][^.?!;:\n]{20,130})[.?!;]?", unit):
+                    # Pattern B: "Concept = definition" (e.g. "Sockets = IP address + port number, uniquely identifying an application endpoint.")
+                    for m_eq in re.finditer(r"(?:^|(?<=[.?!;]))\s*([A-Z][A-Za-z0-9\s/\-]{1,35}?)\s*=\s*([A-Za-z0-9][^.\n]{18,160})(?:[.?!]|$)", unit):
+                        raw_term = m_eq.group(1).strip()
+                        raw_defn = m_eq.group(2).strip()
+                        if _is_valid_concept(raw_term) and _is_valid_definition(raw_defn):
+                            term = _sanitize_concept(raw_term)
+                            defn = raw_defn.strip().rstrip(".,; ")
+                            prop_quote = _clean_source_quote(m_eq.group(0))
+                            candidates.append({
+                                "concept": term,
+                                "question": f"How is {term} defined in the source material?",
+                                "correct": defn[0].upper() + defn[1:] if len(defn) > 1 else defn,
+                                "explanation": f"According to source documentation: '{prop_quote}'.",
+                                "source_quote": prop_quote,
+                                "distractors": [],
+                                "cid": cid,
+                                "page": p_num,
+                                "family": "DEFINITION"
+                            })
+
+                    for m_col in re.finditer(r"(?:^|(?<=[.?!;]))\s*([A-Z][A-Za-z0-9\s/\-]{1,35}(?:\s*\([^)]{1,30}\))?):\s*([A-Za-z][^.?!;\n]{18,150})[.?!;]?", unit):
                         raw_term = m_col.group(1).strip()
                         raw_defn = m_col.group(2).strip()
                         if _is_valid_concept(raw_term) and _is_valid_definition(raw_defn):
@@ -1480,13 +1536,13 @@ class MockLLMProvider(LLMProvider):
                                 if "versus" in term.lower() or "vs" in term.lower():
                                     q_stem = f"Which statement correctly distinguishes {term.lower()}?"
                                 else:
-                                    q_stem = f"What is the defining characteristic of {term.lower()}?"
-                                c_ans = defn.capitalize()
+                                    q_stem = f"What is the defining characteristic of {term}?"
+                                c_ans = defn[0].upper() + defn[1:] if len(defn) > 1 else defn
                                 dists = [d for d in SAMPLING_METHOD_DISTRACTORS if term.lower() not in d.lower() and d.lower() not in c_ans.lower() and c_ans.lower() not in d.lower()][:3]
                                 family = "STATISTICAL_SAMPLING"
                             else:
-                                q_stem = f"What is the defining characteristic of {term.lower()}?"
-                                c_ans = defn.capitalize()
+                                q_stem = f"What is the defining characteristic of {term}?"
+                                c_ans = defn[0].upper() + defn[1:] if len(defn) > 1 else defn
                                 dists = []
                                 family = "GENERAL"
 
@@ -1502,7 +1558,7 @@ class MockLLMProvider(LLMProvider):
                                 "family": family
                             })
 
-                    for m_is in re.finditer(r"(?:^|(?<=[.?!;]))\s*(?:The\s+)?([A-Z][A-Za-z0-9\s/\-]{2,25})\s+(?:is\s+(?:\b(?:a|an|the|also\s+known\s+as|defined\s+as)\b)?\s*|was\s+created\s+to\s+|refers\s+to\s+|displays?\s+|uses?\s+|provides?\s+)([^.?!;:\n]{20,130})[.?!;]?", unit):
+                    for m_is in re.finditer(r"(?:^|(?<=[.?!;]))\s*(?:The\s+)?([A-Z][A-Za-z0-9\s/\-]{1,30}(?:\s*\([^)]{1,30}\))?)\s+(?:is\s+(?:\b(?:a|an|the|also\s+known\s+as|defined\s+as)\b)?\s*|are\s+(?:\b(?:a|an|the)\b)?\s*|was\s+created\s+to\s+|refers\s+to\s+|displays?\s+|uses?\s+|provides?\s+|runs?\s+|operates?\s+|translates?\s+|maps?\s+|manages?\s+|handles?\s+|supports?\s+|establishes?\s+)([^.?!;\n]{18,150})[.?!;]?", unit):
                         raw_term = m_is.group(1).strip()
                         raw_defn = m_is.group(2).strip()
                         if _is_valid_concept(raw_term) and _is_valid_definition(raw_defn):
@@ -1538,10 +1594,10 @@ class MockLLMProvider(LLMProvider):
                                 q_stem = f"What is {term} primarily used for?"
                                 if "deliver courses" in defn.lower() and "open-source" in defn.lower():
                                     c_ans = "Hosting open-source code examples and delivering data visualization courses"
-                                elif "create graphs" in defn.lower() or term.lower() == "tableau":
+                                elif "dashboard" in defn.lower() and "create graphs" in defn.lower():
                                     c_ans = "Creating interactive data dashboards, graphs, charts, and maps"
                                 else:
-                                    c_ans = defn.capitalize()
+                                    c_ans = defn[0].upper() + defn[1:] if len(defn) > 1 else defn
                                 dists = [d for d in SOFTWARE_TOOL_DISTRACTORS if d.lower() != c_ans.lower()][:3]
                                 family = "SOFTWARE_TOOLS"
                             elif is_dataviz and (re.search(r"\b(?:graphical representation|chart|diagram|visualization technique|displays?\s+bars|displays?\s+cells|displays?\s+icons)\b", defn, re.I) or re.search(r"\b(?:chart|map|plot|graph|diagram)\b", term, re.I)):
@@ -1582,21 +1638,42 @@ class MockLLMProvider(LLMProvider):
                                 dists = [d for d in DATA_TYPE_DISTRACTORS if d.lower() != c_ans.lower()][:3]
                                 family = "DATA_TYPES"
                             else:
-                                q_stem = f"What does the term '{term}' refer to?"
-                                c_ans = defn.capitalize()
+                                q_stem = f"What does {term} represent or describe?"
+                                c_ans = defn[0].upper() + defn[1:] if len(defn) > 1 else defn
                                 dists = []
-                                family = "GENERAL"
+                                family = "DEFINITION"
 
                             candidates.append({
                                 "concept": term,
                                 "question": q_stem,
                                 "correct": c_ans,
-                                "explanation": f"According to official documentation: '{term} is {defn}'.",
-                                "source_quote": m_is.group(0).strip(),
+                                "explanation": f"According to official documentation: '{m_is.group(0).strip()}'.",
+                                "source_quote": _clean_source_quote(m_is.group(0)),
                                 "distractors": dists,
                                 "cid": cid,
                                 "page": p_num,
                                 "family": family
+                            })
+
+                    # Pattern D: Quantified / declarative factual propositions ("Every resource has a unique URI...", "Each packet contains...")
+                    for m_decl in re.finditer(r"(?:^|(?<=[.?!;]))\s*(?:Every|Each)\s+([A-Za-z][A-Za-z0-9\s/\-]{2,28}?)\s+(has|have|uses|contains|requires|maintains|carries|receives|sends)\s+([^.?!;\n]{16,140})[.?!;]?", unit):
+                        raw_subj = m_decl.group(1).strip()
+                        verb_w = m_decl.group(2).strip().lower()
+                        raw_obj = m_decl.group(3).strip().rstrip(".,; ")
+                        if _is_valid_concept(raw_subj) and _is_valid_definition(raw_obj):
+                            subj = _sanitize_concept(raw_subj)
+                            prop_quote = _clean_source_quote(m_decl.group(0))
+                            ans_clause = f"{verb_w.capitalize()} {raw_obj}"
+                            candidates.append({
+                                "concept": subj,
+                                "question": f"What structural or functional requirement applies to every {subj.lower()}?",
+                                "correct": ans_clause,
+                                "explanation": f"According to source documentation: '{prop_quote}'.",
+                                "source_quote": prop_quote,
+                                "distractors": [],
+                                "cid": cid,
+                                "page": p_num,
+                                "family": "DEFINITION"
                             })
 
             # Strict Source Grounding Pre-Validation
@@ -1618,7 +1695,7 @@ class MockLLMProvider(LLMProvider):
                 if not _is_valid_concept(c["concept"]):
                     continue
                 cn = c["concept"].lower().strip()
-                ans_tokens = set(re.findall(r"\b\w{3,}\b", c["correct"].lower())) - PROCEDURAL_WORDS
+                ans_tokens = set(re.findall(r"\b\w{3,}\b", c["correct"].lower())) - PROCEDURAL_WORDS - QUESTION_STOPWORDS - {"over", "under", "running", "based", "using", "into", "from", "with", "that", "this"}
                 q_tokens = set(re.findall(r"\b\w{3,}\b", c["question"].lower())) - PROCEDURAL_WORDS - QUESTION_STOPWORDS
                 cid = c["cid"]
 
@@ -1632,7 +1709,7 @@ class MockLLMProvider(LLMProvider):
                     # 2. Same chunk with high answer token overlap (same source proposition on slide)
                     if cid == ex_cid and ans_tokens and ex_ans:
                         ans_overlap = len(ans_tokens & ex_ans) / max(1, min(len(ans_tokens), len(ex_ans)))
-                        if ans_overlap >= 0.50:
+                        if ans_overlap >= 0.70:
                             is_duplicate = True
                             break
                     # 3. High question token overlap (asking the same question)
@@ -1648,13 +1725,14 @@ class MockLLMProvider(LLMProvider):
 
             # Document-Local Semantic Distractor Assignment Pass
             COMPATIBLE_TYPES = {
-                "PURPOSE_FUNCTION": ["FUNCTIONALITY", "CAPABILITY", "MODE_SPECIFICATION", "BEHAVIOR_RULE"],
-                "FUNCTIONALITY": ["PURPOSE_FUNCTION", "CAPABILITY", "MODE_SPECIFICATION"],
-                "CAPABILITY": ["PURPOSE_FUNCTION", "FUNCTIONALITY", "MODE_SPECIFICATION"],
-                "BEHAVIOR_RULE": ["OCCURRENCE_CAUSE", "PURPOSE_FUNCTION"],
-                "OCCURRENCE_CAUSE": ["BEHAVIOR_RULE", "PURPOSE_FUNCTION"],
+                "PURPOSE_FUNCTION": ["FUNCTIONALITY", "CAPABILITY", "MODE_SPECIFICATION", "BEHAVIOR_RULE", "DEFINITION"],
+                "FUNCTIONALITY": ["PURPOSE_FUNCTION", "CAPABILITY", "MODE_SPECIFICATION", "DEFINITION"],
+                "CAPABILITY": ["PURPOSE_FUNCTION", "FUNCTIONALITY", "MODE_SPECIFICATION", "DEFINITION"],
+                "BEHAVIOR_RULE": ["OCCURRENCE_CAUSE", "PURPOSE_FUNCTION", "DEFINITION"],
+                "OCCURRENCE_CAUSE": ["BEHAVIOR_RULE", "PURPOSE_FUNCTION", "DEFINITION"],
                 "MODE_SPECIFICATION": ["PURPOSE_FUNCTION", "CAPABILITY", "FUNCTIONALITY"],
-                "GENERAL": ["PURPOSE_FUNCTION", "CAPABILITY", "FUNCTIONALITY", "BEHAVIOR_RULE"]
+                "DEFINITION": ["GENERAL", "PURPOSE_FUNCTION", "FUNCTIONALITY", "CAPABILITY", "BEHAVIOR_RULE"],
+                "GENERAL": ["DEFINITION", "PURPOSE_FUNCTION", "CAPABILITY", "FUNCTIONALITY", "BEHAVIOR_RULE"]
             }
 
             propositions_pool = []
@@ -1847,102 +1925,7 @@ class MockLLMProvider(LLMProvider):
                 if dynamic_questions:
                     return {"questions": dynamic_questions}
 
-        # Fallback to curated baseline sample MCQs for Data Visualization with varied answer positions
-        if is_dataviz:
-            return {
-            "questions": [
-                {
-                    "question_id": "QUIZ-DV-001",
-                    "question": "A histogram is best used to show which of the following statistical characteristics?",
-                    "options": [
-                        "Category rankings among discrete nominal classes",
-                        "Geographic boundaries of administrative districts",
-                        "The distribution and frequency spread of a continuous numeric variable",
-                        "Exact financial ledger balances over time"
-                    ],
-                    "correct_option": 2,
-                    "difficulty": "easy",
-                    "competency": "Data Visualization",
-                    "topic": "Histograms",
-                    "explanation": "Histograms divide continuous numeric data into adjacent bins to visualize frequency distribution, central tendency, and skewness.",
-                    "source_chunk_ids": ["DOC1-CH02"],
-                    "page_or_slide": 2,
-                    "source_quote": "Histograms display the underlying frequency distribution of a continuous variable by grouping values into adjacent bins."
-                },
-                {
-                    "question_id": "QUIZ-DV-002",
-                    "question": "When should a Bar Chart be selected in preference to a Pie Chart?",
-                    "options": [
-                        "When comparing values across multiple discrete categories, especially with more than 5 categories",
-                        "Only when data values are negative integers",
-                        "When the sum of categories is exactly 100%",
-                        "Only when plotting continuous latitude and longitude coordinates"
-                    ],
-                    "correct_option": 0,
-                    "difficulty": "medium",
-                    "competency": "Data Visualization",
-                    "topic": "Bar Charts",
-                    "explanation": "Bar charts allow straightforward comparison of lengths along a common aligned baseline, making them far clearer than pie slices when dealing with multiple categories.",
-                    "source_chunk_ids": ["DOC1-CH01"],
-                    "page_or_slide": 1,
-                    "source_quote": "Bar charts use categorical lengths along a common axis, providing superior visual comparison compared to angle judgments in pie charts."
-                },
-                {
-                    "question_id": "QUIZ-DV-003",
-                    "question": "What primary relationship is displayed using a Scatter Plot?",
-                    "options": [
-                        "Hierarchical directory organization",
-                        "Monthly government budget allocations across ministries",
-                        "A single percentage ratio",
-                        "The correlation and bivariate pattern between two continuous numerical variables"
-                    ],
-                    "correct_option": 3,
-                    "difficulty": "easy",
-                    "competency": "Data Visualization",
-                    "topic": "Scatter Plots",
-                    "explanation": "Scatter plots place individual observations at coordinates defined by two quantitative variables, making bivariate correlation and clustering immediately visible.",
-                    "source_chunk_ids": ["DOC1-CH03"],
-                    "page_or_slide": 3,
-                    "source_quote": "Scatter plots map bivariate observations on Cartesian coordinates to reveal correlation, trends, and clusters."
-                },
-                {
-                    "question_id": "QUIZ-DV-004",
-                    "question": "In statistical data interpretation, why can a 3D perspective effect on charts be misleading?",
-                    "options": [
-                        "It increases the document file size unnecessarily",
-                        "It distorts visual proportions and area perception, making closer slices or bars appear artificially larger",
-                        "It restricts the chart to only two colors",
-                        "It is unsupported by modern web browsers"
-                    ],
-                    "correct_option": 1,
-                    "difficulty": "medium",
-                    "competency": "Data Visualization",
-                    "topic": "Data Interpretation",
-                    "explanation": "3D perspective distortion skews angular and area judgment, misleading readers regarding the true relative magnitude of statistical figures.",
-                    "source_chunk_ids": ["DOC1-CH04"],
-                    "page_or_slide": 4,
-                    "source_quote": "Three-dimensional perspectives introduce visual distortion where perspective angles misrepresent proportional data values."
-                },
-                {
-                    "question_id": "QUIZ-DV-005",
-                    "question": "Which principle is essential when designing statistical graphics for official public release?",
-                    "options": [
-                        "Maximize decorative clip-art and backgrounds",
-                        "Hide outlier data points from the chart",
-                        "Include clear axis titles, units of measurement, data source citations, and zero baseline where appropriate",
-                        "Use unlabelled axes to encourage independent viewer estimation"
-                    ],
-                    "correct_option": 2,
-                    "difficulty": "hard",
-                    "competency": "Data Visualization",
-                    "topic": "Data Interpretation",
-                    "explanation": "Official statistical charts must be self-explanatory, transparent, and accurate, mandating clear titles, units, source citations, and honest baselines.",
-                    "source_chunk_ids": ["DOC1-CH05"],
-                    "page_or_slide": 5,
-                    "source_quote": "Integrity in official graphics requires honest zero baselines, explicit units of measure, and source citations."
-                }
-            ]
-        }
+        # Never fabricate canned fallback MCQs or provenance when grounded candidates cannot be built
         return {"questions": []}
 
     def _mock_ai_feedback(self, prompt: str) -> dict[str, Any]:

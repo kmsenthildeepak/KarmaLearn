@@ -115,4 +115,74 @@ class CycleControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
+
+    @Test
+    void testRunCycleRecordsSpringAndAiTimingTelemetry() throws Exception {
+        LearnerProfileDto profile = LearnerProfileDto.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .name("Arun Kumar")
+                .role("Statistical Officer")
+                .department("Official Statistics")
+                .experienceYears(4)
+                .build();
+
+        CycleResponse mockResponse = CycleResponse.builder()
+                .cycleId("CYCLE-TIME-001")
+                .learnerProfile(profile)
+                .cycleStatus("completed")
+                .cycleSummary("Completed telemetry test.")
+                .timings(Map.of("total_duration_ms", 42.5))
+                .updatedCompetencyProfile(Map.of("Data Visualization", 72.0))
+                .build();
+
+        when(aiClient.runLearningCycle(any())).thenReturn(mockResponse);
+
+        CycleAppRequest request = CycleAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .build();
+
+        mockMvc.perform(post("/api/learning/cycle")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.timings.ai_internal_duration_ms").value(42.5))
+                .andExpect(jsonPath("$.timings.ai_service_http_ms").isNumber())
+                .andExpect(jsonPath("$.timings.spring_boot_db_read_ms").isNumber())
+                .andExpect(jsonPath("$.timings.spring_boot_db_write_ms").isNumber())
+                .andExpect(jsonPath("$.timings.spring_boot_total_ms").isNumber())
+                .andExpect(jsonPath("$.timings.total_duration_ms").isNumber());
+    }
+
+    @Test
+    void testFailedCycleDoesNotOverwritePersistedCompetencies() throws Exception {
+        double beforeScore = competencyProfileRepository
+                .findByLearnerIdAndCompetency("LEARNER-ARUN-001", "Python")
+                .orElseThrow().getScore();
+
+        CycleResponse failedMock = CycleResponse.builder()
+                .cycleId("CYCLE-FAIL-001")
+                .cycleStatus("failed")
+                .failedStage("DOCUMENT_ANALYSIS")
+                .errorMessage("Document invalid")
+                .cycleSummary("Failed in stage 5")
+                .updatedCompetencyProfile(Map.of("Python", 1.0))
+                .build();
+
+        when(aiClient.runLearningCycle(any())).thenReturn(failedMock);
+
+        CycleAppRequest request = CycleAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .build();
+
+        mockMvc.perform(post("/api/learning/cycle")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cycle_status").value("failed"));
+
+        double afterScore = competencyProfileRepository
+                .findByLearnerIdAndCompetency("LEARNER-ARUN-001", "Python")
+                .orElseThrow().getScore();
+        assertEquals(beforeScore, afterScore, 0.01);
+    }
 }

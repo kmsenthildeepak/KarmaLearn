@@ -23,8 +23,8 @@ class QuizMCQ(BaseModel):
 class QuizGenerateRequest(BaseModel):
     """Request payload for generating grounded MCQs from an indexed document."""
     document_id: str = Field(..., description="ID of previously analyzed document")
-    topic: Optional[str] = Field("Data Visualization", description="Filter or target topic")
-    competency: Optional[str] = Field("Data Visualization", description="Competency tag for generated MCQs")
+    topic: Optional[str] = Field(None, description="Filter or target topic derived from document analysis")
+    competency: Optional[str] = Field(None, description="Competency tag derived from document analysis")
     difficulty: Optional[str] = Field("medium", description="Difficulty: easy, medium, hard, or mixed")
     question_count: int = Field(5, ge=1, le=20, description="Number of MCQs to generate")
     excluded_questions: Optional[list[str]] = Field(default_factory=list, description="Question texts to exclude for regeneration diversity")

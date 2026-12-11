@@ -33,9 +33,17 @@ def generate_quiz(request: QuizGenerateRequest) -> QuizGenerateResponse:
         _QUIZ_CACHE[response.quiz_id] = response.questions
         return response
     except ValueError as val_err:
+        msg = str(val_err)
+        low = msg.lower()
+        if "no indexed content" in low or "not found" in low:
+            code = status.HTTP_404_NOT_FOUND
+        elif "insufficient grounded material" in low:
+            code = status.HTTP_422_UNPROCESSABLE_ENTITY
+        else:
+            code = status.HTTP_400_BAD_REQUEST
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(val_err)
+            status_code=code,
+            detail=msg
         )
     except Exception as e:
         logger.error(f"Quiz generation failed: {e}")

@@ -73,10 +73,12 @@ def test_assessment_output_feeds_competency_analysis(executed_cycle):
 
 
 def test_recommendation_uses_actual_gaps(executed_cycle):
-    """Test 3: Initial recommendation uses the actual gaps calculated in initial competency analysis."""
+    """Test 3: Initial recommendation uses the actual gaps computed from Stage 2 assessed competencies."""
     initial_top_gap = executed_cycle.initial_competency_analysis.gaps[0]
+    # Stage 2 evaluated Data Visualization = 50.0 (req 80.0 -> gap 30.0, HIGH)
     assert initial_top_gap.competency == "Data Visualization"
-    assert initial_top_gap.gap == 35.0
+    assert initial_top_gap.current_score == 50.0
+    assert initial_top_gap.gap == 30.0
     assert initial_top_gap.priority.value == "HIGH"
 
     initial_top_track = executed_cycle.initial_learning_path.learning_paths[0]
@@ -113,7 +115,8 @@ def test_quiz_result_feeds_competency_update(executed_cycle):
     quiz_res = executed_cycle.quiz_result
 
     assert update.competency == "Data Visualization"
-    assert update.previous_score == 45.0
+    # Uses Stage 2 assessed score (50.0), not stale pre-assessment baseline (45.0)
+    assert update.previous_score == 50.0
     assert update.gain_breakdown["accuracy_factor"] == pytest.approx(quiz_res.accuracy_percent / 100.0)
     assert update.learning_gain > 0.0
     assert update.new_score == pytest.approx(update.previous_score + update.learning_gain, 0.1)
@@ -123,18 +126,18 @@ def test_competency_update_feeds_second_gap_analysis(executed_cycle):
     """Test 7: Competency update directly feeds the second gap analysis."""
     update = executed_cycle.competency_update
 
-    # Before learning: Data Visualization was 45.0, gap was 35.0 (HIGH)
-    # After learning: Data Visualization is 67.0, gap is 13.0 (MEDIUM)
+    # Before learning (after Stage 2 assessment): Data Visualization was 50.0, gap was 30.0 (HIGH)
+    # After learning: Data Visualization is 70.0, gap is 10.0 (MEDIUM)
     dv_initial = next(g for g in executed_cycle.initial_competency_analysis.gaps if g.competency == "Data Visualization")
     dv_final = next(g for g in executed_cycle.final_competency_analysis.gaps if g.competency == "Data Visualization")
 
-    assert dv_initial.current_score == 45.0
-    assert dv_initial.gap == 35.0
+    assert dv_initial.current_score == 50.0
+    assert dv_initial.gap == 30.0
     assert dv_initial.priority.value == "HIGH"
 
     assert dv_final.current_score == update.new_score
-    assert dv_final.current_score == 67.0
-    assert dv_final.gap == 13.0
+    assert dv_final.current_score == 70.0
+    assert dv_final.gap == 10.0
     assert dv_final.priority.value == "MEDIUM"
 
 
@@ -142,12 +145,12 @@ def test_second_gap_analysis_feeds_second_recommendation(executed_cycle):
     """Test 8: Second gap analysis feeds the updated learning recommendation."""
     final_top_gap = executed_cycle.final_competency_analysis.gaps[0]
     assert final_top_gap.competency == "Python"
-    assert final_top_gap.gap == 32.0
-    assert final_top_gap.priority.value == "HIGH"
+    assert final_top_gap.gap == 20.0
+    assert final_top_gap.priority.value == "MEDIUM"
 
     updated_top_track = executed_cycle.updated_learning_path.learning_paths[0]
     assert updated_top_track.competency == "Python"
-    assert updated_top_track.priority.value == "HIGH"
+    assert updated_top_track.priority.value == "MEDIUM"
 
 
 def test_final_recommendation_differs_when_competency_improves(executed_cycle):
@@ -165,31 +168,33 @@ def test_cycle_returns_completed_status(executed_cycle):
     assert executed_cycle.cycle_status == "completed"
     assert executed_cycle.failed_stage is None
     assert executed_cycle.error_message is None
-    assert "completed successfully" in executed_cycle.cycle_summary.lower()
+    assert "continuous learning cycle completed" in executed_cycle.cycle_summary.lower()
 
 
 def test_cycle_records_stage_results_and_timings(executed_cycle):
-    """Test 11: All 12 stages are tracked with duration, status, and correct execution classifications."""
+    """Test 11: All 12 stages are tracked with duration, status, and truthful execution classifications."""
     assert len(executed_cycle.stage_records) == 12
 
     expected_stages = [
-        ("ASSESSMENT_GENERATION", "AI"),
-        ("ASSESSMENT_EVALUATION", "DETERMINISTIC"),
-        ("COMPETENCY_ANALYSIS", "HYBRID"),
-        ("LEARNING_RECOMMENDATION", "HYBRID"),
-        ("DOCUMENT_ANALYSIS", "HYBRID"),
-        ("RAG_RETRIEVAL", "AI/SEMANTIC"),
-        ("QUIZ_GENERATION", "AI"),
-        ("QUIZ_EVALUATION", "DETERMINISTIC"),
-        ("AI_FEEDBACK", "AI"),
-        ("COMPETENCY_UPDATE", "DETERMINISTIC / MODEL-BASED"),
-        ("FINAL_GAP_ANALYSIS", "HYBRID"),
-        ("FINAL_RECOMMENDATION", "HYBRID"),
+        ("ASSESSMENT_GENERATION", ("DETERMINISTIC_MOCK", "AI_SERVICE")),
+        ("ASSESSMENT_EVALUATION", ("DETERMINISTIC",)),
+        ("COMPETENCY_ANALYSIS", ("HYBRID",)),
+        ("LEARNING_RECOMMENDATION", ("HYBRID",)),
+        ("DOCUMENT_ANALYSIS", ("HYBRID",)),
+        ("RAG_RETRIEVAL", ("AI_SEMANTIC",)),
+        ("QUIZ_GENERATION", ("DETERMINISTIC_MOCK", "AI_SERVICE")),
+        ("QUIZ_EVALUATION", ("DETERMINISTIC",)),
+        ("AI_FEEDBACK", ("DETERMINISTIC_MOCK", "AI_SERVICE")),
+        ("COMPETENCY_UPDATE", ("DETERMINISTIC / MODEL-BASED",)),
+        ("FINAL_GAP_ANALYSIS", ("HYBRID",)),
+        ("FINAL_RECOMMENDATION", ("HYBRID",)),
     ]
 
-    for record, (exp_name, exp_type) in zip(executed_cycle.stage_records, expected_stages):
+    for record, (exp_name, exp_prefixes) in zip(executed_cycle.stage_records, expected_stages):
         assert record.stage_name == exp_name
-        assert record.execution_type == exp_type
+        assert any(record.execution_type.startswith(p) for p in exp_prefixes), (
+            f"Unexpected execution_type '{record.execution_type}' for stage '{exp_name}'"
+        )
         assert record.status == "completed"
         assert record.duration_ms >= 0.0
         assert record.started_at is not None
@@ -255,6 +260,56 @@ def test_api_learning_cycle_endpoint():
     assert data["cycle_status"] == "completed"
     assert data["cycle_id"].startswith("CYCLE-")
     assert len(data["stage_records"]) == 12
-    assert data["competency_update"]["new_score"] == 67.0
+    assert data["competency_update"]["new_score"] == 70.0
     assert data["initial_learning_path"]["learning_paths"][0]["competency"] == "Data Visualization"
     assert data["updated_learning_path"]["learning_paths"][0]["competency"] == "Python"
+
+
+def test_assessment_scores_drive_competency_analysis_over_stale_baseline():
+    """Verifies stale current_competencies do not hide newly evaluated lower assessment scores."""
+    req = ContinuousLearningCycleRequest(
+        learner_id="LEARNER-STALE-TEST",
+        learner_name="Test Official",
+        role="Statistical Officer",
+        department="Official Statistics",
+        experience_years=4,
+        current_competencies={
+            "Statistical Analysis": 100.0,
+            "Data Visualization": 100.0,
+            "Python": 100.0,
+            "Data Management": 100.0,
+            "Communication": 100.0,
+        },
+        assessment_question_count=10,
+        quiz_question_count=5,
+        demo_document="sample_docs/Introduction_to_Data_Visualization.pdf",
+        answer_strategy="mixed",
+        quiz_answer_strategy="perfect",
+    )
+    result = orchestrator.run_continuous_learning_cycle(req)
+    assert result.cycle_status == "completed"
+    assert result.baseline_competencies == {
+        "Statistical Analysis": 100.0,
+        "Data Visualization": 100.0,
+        "Python": 100.0,
+        "Data Management": 100.0,
+        "Communication": 100.0,
+    }
+    assert result.assessed_competencies is not None
+    # Mixed strategy scores some competencies < 100
+    assert any(v < 100.0 for v in result.assessed_competencies.values())
+    for g in result.initial_competency_analysis.gaps:
+        if g.competency in result.assessed_competencies:
+            assert g.current_score == pytest.approx(result.assessed_competencies[g.competency])
+
+
+def test_rag_retrieval_matches_quiz_source_chunk_provenance(executed_cycle):
+    """Verifies every generated quiz question traces directly back to Stage 6 retrieved chunks."""
+    retrieved_ids = {c.chunk_id for c in executed_cycle.rag_retrieval}
+    assert len(retrieved_ids) > 0
+    for q in executed_cycle.quiz.questions:
+        assert len(q.source_chunk_ids) > 0
+        assert set(q.source_chunk_ids).issubset(retrieved_ids), (
+            f"Question {q.question_id} cites {q.source_chunk_ids} not in retrieved {retrieved_ids}"
+        )
+        assert q.source_quote and len(q.source_quote.strip()) > 10

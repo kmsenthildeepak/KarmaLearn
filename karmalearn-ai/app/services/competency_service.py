@@ -138,12 +138,20 @@ class CompetencyService:
             ai_summary = llm_result.get("summary") if isinstance(llm_result, dict) else str(llm_result)
         except Exception as e:
             logger.warning(f"LLM gap summary failed: {e}. Using deterministic synthesis.")
-            high_str = ", ".join(priority_map[PriorityLevel.HIGH]) or "None"
-            med_str = ", ".join(priority_map[PriorityLevel.MEDIUM]) or "None"
-            ai_summary = (
-                f"The learner requires immediate capacity building in HIGH priority competencies: {high_str}. "
-                f"Moderate developmental needs are present in: {med_str}."
-            )
+            high_list = priority_map[PriorityLevel.HIGH]
+            med_list = priority_map[PriorityLevel.MEDIUM]
+            if not high_list and not med_list:
+                ai_summary = (
+                    "All evaluated competencies meet or exceed prototype role benchmarks; "
+                    "no positive competency deficiencies detected."
+                )
+            else:
+                high_str = ", ".join(high_list) or "None"
+                med_str = ", ".join(med_list) or "None"
+                ai_summary = (
+                    f"Priority capacity building needed in HIGH priority competencies: {high_str}. "
+                    f"Moderate developmental needs are present in: {med_str}."
+                )
 
         return CompetencyAnalyzeResponse(
             role=role_name,

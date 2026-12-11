@@ -5,15 +5,30 @@ import {
 } from "./common";
 
 export default function ResultScreen({ quizResult, onUpdateProfile, setScreen }) {
-  const score = quizResult?.score ?? 4;
-  const total = quizResult?.total ?? quizResult?.total_questions ?? 5;
-  const accuracy = quizResult?.accuracy ?? quizResult?.accuracy_percent ?? Math.round((score / total) * 100);
+  if (!quizResult) {
+    return (
+      <div>
+        <ScreenHeader
+          eyebrow="Step 7 of the loop"
+          title="Assessment Result"
+          subtitle="Complete a grounded quiz first to view your evaluation and competency update."
+        />
+        {setScreen && (
+          <GhostButton onClick={() => setScreen("upload")}>Go to AI Quiz Generator</GhostButton>
+        )}
+      </div>
+    );
+  }
 
-  const updateInfo = quizResult?.competency_update || {};
-  const compName = updateInfo.competency || "Data Visualization";
-  const before = updateInfo.previous_score ?? 45;
-  const gain = updateInfo.learning_gain ?? (accuracy >= 80 ? 22 : accuracy >= 60 ? 15 : 8);
-  const after = updateInfo.new_score ?? Math.min(100, before + gain);
+  const score = quizResult.score ?? 0;
+  const total = quizResult.total ?? quizResult.total_questions ?? 0;
+  const accuracy = quizResult.accuracy ?? quizResult.accuracy_percent ?? (total > 0 ? Math.round((score / total) * 100) : 0);
+
+  const updateInfo = quizResult.competency_update || {};
+  const compName = updateInfo.competency || quizResult.competency || "Evaluated Competency";
+  const before = updateInfo.previous_score ?? 0;
+  const after = updateInfo.new_score ?? before;
+  const gain = updateInfo.learning_gain ?? (after - before);
 
   const feedback = quizResult?.feedback || {};
   const strengths = (feedback.strengths && feedback.strengths.length > 0) ? feedback.strengths : [
@@ -68,10 +83,12 @@ export default function ResultScreen({ quizResult, onUpdateProfile, setScreen })
           </div>
           <div style={{ marginLeft: "auto" }}>
             <span style={{
-              fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700, color: COLORS.teal,
-              background: `${COLORS.teal}14`, padding: "6px 12px", borderRadius: 99,
+              fontFamily: FONT_BODY, fontSize: 14, fontWeight: 700,
+              color: gain >= 0 ? COLORS.teal : COLORS.rose,
+              background: gain >= 0 ? `${COLORS.teal}14` : `${COLORS.rose}14`,
+              padding: "6px 12px", borderRadius: 99,
             }}>
-              +{gain}% Gain
+              {gain >= 0 ? `+${gain}%` : `${gain}%`} Gain
             </span>
           </div>
         </div>

@@ -1396,6 +1396,195 @@ def test_candidate_selection_filters_ungrounded_and_selects_valid():
         assert q.source_quote and len(q.source_quote) > 10
 
 
+def test_clear_titles_extra_claim_rejected_by_strict_grounding():
+    """Answer containing unsupported extra phrase ('clear titles') must fail strict grounding."""
+    chunk_text = (
+        "Visualizations must maintain honest scales with zero baselines, explicit units of measure, "
+        "and verified source citations to prevent misleading interpretation."
+    )
+    mcq = QuizMCQ(
+        question_id="Q-STRICT-01",
+        question="What elements must visualizations maintain to prevent misleading interpretation?",
+        options=[
+            "Honest zero baselines, explicit units of measure, source citations, and clear titles",
+            "Animated transitions and gradients",
+            "3D perspective depth effects",
+            "Decorative background imagery",
+        ],
+        correct_option=0,
+        competency="Data Visualization",
+        topic="Visual Integrity",
+        difficulty="medium",
+        explanation="Supported by visual integrity rules.",
+        source_chunk_ids=["DOC-INT-01"],
+        page_or_slide=4,
+        source_quote=chunk_text,
+    )
+    val = validate_quiz_mcq(
+        mcq,
+        available_chunk_ids={"DOC-INT-01"},
+        chunk_text_map={"DOC-INT-01": chunk_text},
+    )
+    assert val.is_valid is False
+    assert any("unsupported" in e.lower() or "grounding" in e.lower() for e in val.errors)
+
+
+def test_missing_or_mismatched_source_provenance_rejected():
+    """Missing chunk IDs, invalid page_or_slide, or wrong page mapping must fail validation."""
+    chunk_text = "Scatter plots use dots to represent bivariate coordinate data points."
+    with pytest.raises(Exception):
+        QuizMCQ(
+            question_id="Q-PROV-00",
+            question="What is a key characteristic of scatter plots?",
+            options=[
+                "Scatter plots use dots to represent bivariate coordinate data points",
+                "Histograms group continuous values into bins",
+                "Pie charts show angular slices",
+                "Line charts track sequential progression",
+            ],
+            correct_option=0,
+            competency="Data Visualization",
+            topic="Scatter Plots",
+            difficulty="easy",
+            explanation="Supported by text.",
+            source_chunk_ids=["DOC-SC-01"],
+            page_or_slide=None,
+            source_quote=chunk_text,
+        )
+
+    mcq_zero_page = QuizMCQ(
+        question_id="Q-PROV-01",
+        question="What is a key characteristic of scatter plots?",
+        options=[
+            "Scatter plots use dots to represent bivariate coordinate data points",
+            "Histograms group continuous values into bins",
+            "Pie charts show angular slices",
+            "Line charts track sequential progression",
+        ],
+        correct_option=0,
+        competency="Data Visualization",
+        topic="Scatter Plots",
+        difficulty="easy",
+        explanation="Supported by text.",
+        source_chunk_ids=["DOC-SC-01"],
+        page_or_slide=0,
+        source_quote=chunk_text,
+    )
+    val1 = validate_quiz_mcq(
+        mcq_zero_page,
+        available_chunk_ids={"DOC-SC-01"},
+        chunk_text_map={"DOC-SC-01": chunk_text},
+    )
+    assert val1.is_valid is False
+
+    mcq_wrong_page = mcq_zero_page.model_copy(update={"page_or_slide": 99})
+    val2 = validate_quiz_mcq(
+        mcq_wrong_page,
+        available_chunk_ids={"DOC-SC-01"},
+        chunk_text_map={"DOC-SC-01": chunk_text},
+        chunk_page_map={"DOC-SC-01": 3},
+    )
+    assert val2.is_valid is False
+    assert any("page" in e.lower() or "slide" in e.lower() for e in val2.errors)
+
+
+def test_quiz_service_rejects_inconsistent_topic_and_competency():
+    """Requesting Data Visualization quiz on an Application Layer document fails safely."""
+    from app.services.quiz_service import QuizService
+    from app.models.quiz import QuizGenerateRequest
+
+    rag = RAGService()
+    chunks = [
+        DocumentChunk(
+            chunk_id="DOC-NET-CH01",
+            document_id="DOC-NET-01",
+            document_name="UnitV_Application_Layer.docx",
+            page_or_slide=1,
+            text="Sockets = IP address + port number, uniquely identifying an application process.",
+            topics=["Application Layer Protocols"],
+            char_count=85,
+        )
+    ]
+    rag.index_chunks("DOC-NET-01", chunks)
+    rag.store_document_metadata(
+        "DOC-NET-01",
+        {
+            "topics_detected": ["Application Layer Protocols"],
+            "extracted_competencies": ["Computer Networks"],
+            "document_name": "UnitV_Application_Layer.docx",
+        },
+    )
+    svc = QuizService(rag=rag)
+
+    req_mismatch = QuizGenerateRequest(
+        document_id="DOC-NET-01",
+        learner_id="LEARNER-NET-01",
+        topic="Data Visualization",
+        competency="Data Visualization",
+        difficulty="medium",
+        question_count=5,
+    )
+    with pytest.raises(ValueError) as exc_info:
+        svc.generate_quiz(req_mismatch)
+    assert "Computer Networks" in str(exc_info.value) or "does not match" in str(exc_info.value).lower()
+
+
+def test_generic_docx_propositions_extracted_for_networking_doc():
+    """Generic extractors extract clean grounded MCQs from non-DataViz technical DOCX prose."""
+    from app.services.quiz_service import QuizService
+    from app.models.quiz import QuizGenerateRequest
+
+    rag = RAGService()
+    chunks = [
+        DocumentChunk(
+            chunk_id="DOC-APP-CH01",
+            document_id="DOC-APP-01",
+            document_name="UnitV_Application_Layer.docx",
+            page_or_slide=1,
+            text=(
+                "Sockets = IP address + port number, uniquely identifying an application process on a host. "
+                "SMTP (port 25) is a reliable mail transfer protocol used to push email messages between mail servers. "
+                "DNS: Translates human-readable domain names into routable IP addresses across the Internet. "
+                "Every web resource has a unique URI identifier that standardizes uniform addressing. "
+                "Telnet is a bidirectional interactive terminal protocol used for remote virtual terminal sessions. "
+                "HTTP defines stateless request and response methods for transferring hypermedia web documents."
+            ),
+            topics=["Application Layer Protocols"],
+            char_count=600,
+        )
+    ]
+    rag.index_chunks("DOC-APP-01", chunks)
+    rag.store_document_metadata(
+        "DOC-APP-01",
+        {
+            "topics_detected": ["Application Layer Protocols"],
+            "extracted_competencies": ["Computer Networks"],
+            "document_name": "UnitV_Application_Layer.docx",
+        },
+    )
+    svc = QuizService(rag=rag)
+
+    req = QuizGenerateRequest(
+        document_id="DOC-APP-01",
+        learner_id="LEARNER-NET-02",
+        topic=None,
+        competency=None,
+        difficulty="medium",
+        question_count=5,
+    )
+    quiz = svc.generate_quiz(req)
+    assert quiz.competency == "Computer Networks"
+    assert quiz.topic == "Application Layer Protocols"
+    assert len(quiz.questions) == 5
+    for q in quiz.questions:
+        assert q.competency == "Computer Networks"
+        assert len(q.options) == 4
+        assert q.source_chunk_ids == ["DOC-APP-CH01"]
+        assert q.page_or_slide == 1
+        assert q.source_quote
+
+
+
 
 
 

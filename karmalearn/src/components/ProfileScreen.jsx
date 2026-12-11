@@ -22,7 +22,7 @@ export default function ProfileScreen({
   const rows = currentList.map((c) => {
     const name = c.competency || c.name;
     const current = Math.round(Number(c.score ?? c.value) || 0);
-    const baseline = Math.round(baseMap[name] ?? (name === "Data Visualization" ? 45 : current));
+    const baseline = Math.round(baseMap[name] ?? current);
     return {
       name,
       baseline,
@@ -66,6 +66,8 @@ export default function ProfileScreen({
                 <td style={{ padding: "11px 16px" }}>
                   {r.diff > 0 ? (
                     <span style={{ fontSize: 12, fontWeight: 700, color: COLORS.teal }}>+{r.diff}%</span>
+                  ) : r.diff < 0 ? (
+                    <span style={{ fontSize: 12, fontWeight: 700, color: COLORS.rose }}>{r.diff}%</span>
                   ) : (
                     <span style={{ fontSize: 12, color: COLORS.muted }}>0%</span>
                   )}
@@ -92,8 +94,8 @@ export default function ProfileScreen({
         </div>
         <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 10, padding: 18, flex: "1 1 200px" }}>
           <div style={{ fontFamily: FONT_BODY, fontSize: 12.5, color: COLORS.muted }}>Net Cadre Progress</div>
-          <div style={{ fontFamily: FONT_HEAD, fontSize: 26, color: COLORS.teal, fontWeight: 600, marginTop: 4 }}>
-            +{overallCurrent - overallBaseline}%
+          <div style={{ fontFamily: FONT_HEAD, fontSize: 26, color: overallCurrent - overallBaseline >= 0 ? COLORS.teal : COLORS.rose, fontWeight: 600, marginTop: 4 }}>
+            {overallCurrent - overallBaseline >= 0 ? `+${overallCurrent - overallBaseline}%` : `${overallCurrent - overallBaseline}%`}
           </div>
         </div>
       </div>
@@ -103,19 +105,32 @@ export default function ProfileScreen({
         <div style={{ fontFamily: FONT_BODY, fontSize: 13, fontWeight: 600, color: COLORS.ink, marginBottom: 14 }}>
           Competency Progression: Baseline vs Current Assessed Levels
         </div>
-        <div style={{ width: "100%", height: 260 }}>
-          <ResponsiveContainer>
-            <BarChart data={rows} margin={{ left: -10, right: 10 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke={COLORS.line} vertical={false} />
-              <XAxis dataKey="name" tick={{ fontFamily: FONT_BODY, fontSize: 11, fill: COLORS.muted }} />
-              <YAxis domain={[0, 100]} tick={{ fontFamily: FONT_BODY, fontSize: 11, fill: COLORS.muted }} />
-              <Tooltip />
-              <Legend wrapperStyle={{ fontFamily: FONT_BODY, fontSize: 12 }} />
-              <Bar dataKey="baseline" name="Baseline Score" fill="#B9C0CE" radius={[4, 4, 0, 0]} />
-              <Bar dataKey="current" name="Current Score" fill={COLORS.teal} radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
+        {rows.length === 0 ? (
+          <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.muted, padding: "24px 0" }}>
+            No competency profile records available to chart.
+          </div>
+        ) : (
+          <div style={{ width: "100%", height: 290, minWidth: 0 }}>
+            <ResponsiveContainer width="100%" height={280}>
+              <BarChart data={rows} margin={{ top: 10, right: 16, left: -10, bottom: 25 }}>
+                <CartesianGrid strokeDasharray="3 3" stroke={COLORS.line} vertical={false} />
+                <XAxis
+                  dataKey="name"
+                  interval={0}
+                  angle={-15}
+                  textAnchor="end"
+                  height={55}
+                  tick={{ fontFamily: FONT_BODY, fontSize: 11, fill: COLORS.muted }}
+                />
+                <YAxis domain={[0, 100]} tick={{ fontFamily: FONT_BODY, fontSize: 11, fill: COLORS.muted }} />
+                <Tooltip />
+                <Legend wrapperStyle={{ fontFamily: FONT_BODY, fontSize: 12 }} />
+                <Bar isAnimationActive={false} dataKey="baseline" name="Baseline Score" fill="#B9C0CE" radius={[4, 4, 0, 0]} />
+                <Bar isAnimationActive={false} dataKey="current" name="Current Score" fill={COLORS.teal} radius={[4, 4, 0, 0]} />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        )}
       </div>
 
       {onRefresh && (

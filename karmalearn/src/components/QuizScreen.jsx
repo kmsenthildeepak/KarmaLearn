@@ -9,6 +9,7 @@ import {
 export default function QuizScreen({
   learnerId = "LEARNER-ARUN-001",
   documentData,
+  setScreen,
   onFinish,
 }) {
   const [loading, setLoading] = useState(false);
@@ -19,18 +20,32 @@ export default function QuizScreen({
   const [expandedSources, setExpandedSources] = useState({});
 
   useEffect(() => {
-    generateQuiz();
-  }, []);
+    if (documentData?.document_id) {
+      generateQuiz([]);
+    } else {
+      setQuizData(null);
+      setAnswers({});
+      setError("No analyzed document is loaded. Please upload and analyze a document first.");
+    }
+  }, [documentData?.document_id]);
 
   const generateQuiz = async (prevQuestions = []) => {
+    const documentId = documentData?.document_id;
+    const topic = documentData?.topics_detected?.[0];
+    const competency = documentData?.competency_mappings?.[0]?.competency;
+
+    if (!documentId || !topic || !competency) {
+      setQuizData(null);
+      setAnswers({});
+      setError("Document metadata, detected topic, or mapped competency is missing. Please re-analyze a document first.");
+      return;
+    }
+
     setLoading(true);
     setError(null);
     setAnswers({});
+    setQuizData(null);
     try {
-      const documentId = documentData?.document_id || "DOC-25493486";
-      const topic = documentData?.topics_detected?.[0] || "Data Visualization";
-      const competency = documentData?.competency_mappings?.[0]?.competency || "Data Visualization";
-
       const res = await quizApi.generateQuiz({
         learnerId,
         documentId,
@@ -45,6 +60,7 @@ export default function QuizScreen({
         localStorage.setItem("karmalearn_quiz_id", res.quiz_id);
       }
     } catch (err) {
+      setQuizData(null);
       setError(err.message || "Quiz generation failed. Please try again.");
     } finally {
       setLoading(false);
@@ -93,21 +109,39 @@ export default function QuizScreen({
     );
   }
 
+  const activeTopic = quizData?.topic || documentData?.topics_detected?.[0] || "selected topic";
+  const activeComp = quizData?.competency || documentData?.competency_mappings?.[0]?.competency;
+
   return (
     <div>
       <ScreenHeader
         eyebrow="Step 6 of the loop"
         title="AI Generated Quiz"
-        subtitle={`Questions grounded directly in ${quizData?.topic || "Data Visualization"} using RAG verification.`}
+        subtitle={`Questions grounded directly in ${activeTopic}${activeComp ? ` (${activeComp})` : ""} using RAG verification.`}
       />
 
-      {error && <ErrorAlert message={error} onRetry={generateQuiz} />}
+      {error && (
+        <ErrorAlert
+          message={error}
+          onRetry={documentData?.document_id ? () => generateQuiz([]) : undefined}
+        />
+      )}
+      {!quizData && !error && (
+        <ErrorAlert message="No quiz questions are available for the selected document." />
+      )}
+      {!quizData && setScreen && (
+        <div style={{ marginTop: 12 }}>
+          <GhostButton onClick={() => setScreen("upload")}>Back to Document Upload</GhostButton>
+        </div>
+      )}
       {evaluating && <AILoadingLine text="Evaluating quiz answers and calculating pedagogical feedback..." />}
 
-      <div style={{
-        background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8,
-        padding: "10px 16px", marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center",
-      }}>
+      {quizData && questions.length > 0 && (
+        <>
+          <div style={{
+            background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8,
+            padding: "10px 16px", marginBottom: 20, display: "flex", justifyContent: "space-between", alignItems: "center",
+          }}>
         <span style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.muted }}>
           Answered {answeredCount} of {questions.length} questions
         </span>
@@ -222,6 +256,8 @@ export default function QuizScreen({
           Regenerate Questions
         </GhostButton>
       </div>
+        </>
+      )}
     </div>
   );
 }

@@ -18,11 +18,11 @@ public class QuizGenerateAppRequest {
     @NotBlank(message = "documentId is required")
     private String documentId;
 
-    @Builder.Default
-    private String topic = "Data Visualization";
+    @NotBlank(message = "topic is required")
+    private String topic;
 
-    @Builder.Default
-    private String competency = "Data Visualization";
+    @NotBlank(message = "competency is required")
+    private String competency;
 
     @Builder.Default
     private String difficulty = "medium";

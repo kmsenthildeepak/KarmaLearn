@@ -5,6 +5,7 @@ import com.karmalearn.dto.quiz.QuizEvaluateResponse;
 import com.karmalearn.dto.quiz.QuizGenerateAppRequest;
 import com.karmalearn.dto.quiz.QuizGenerateResponse;
 import com.karmalearn.entity.QuizSession;
+import com.karmalearn.service.AuthService;
 import com.karmalearn.service.QuizService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -18,14 +19,19 @@ import org.springframework.web.bind.annotation.*;
 public class QuizController {
 
     private final QuizService quizService;
+    private final AuthService authService;
 
-    public QuizController(QuizService quizService) {
+    public QuizController(QuizService quizService, AuthService authService) {
         this.quizService = quizService;
+        this.authService = authService;
     }
 
     @PostMapping("/generate")
     @Operation(summary = "Generate grounded quiz", description = "Generates MCQs grounded in document chunks via FAISS semantic retrieval")
-    public ResponseEntity<QuizGenerateResponse> generateQuiz(@Valid @RequestBody QuizGenerateAppRequest request) {
+    public ResponseEntity<QuizGenerateResponse> generateQuiz(
+            @Valid @RequestBody QuizGenerateAppRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateLearnerAccess(authHeader, request.getLearnerId());
         QuizGenerateResponse response = quizService.generateQuiz(request);
         return ResponseEntity.ok(response);
     }
@@ -34,7 +40,11 @@ public class QuizController {
     @Operation(summary = "Evaluate quiz answers", description = "Evaluates learner answers deterministically and returns pedagogical AI feedback")
     public ResponseEntity<QuizEvaluateResponse> evaluateQuiz(
             @PathVariable String quizId,
-            @Valid @RequestBody QuizEvaluateAppRequest request) {
+            @Valid @RequestBody QuizEvaluateAppRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        if (request != null && request.getLearnerId() != null) {
+            authService.validateLearnerAccess(authHeader, request.getLearnerId());
+        }
         QuizEvaluateResponse response = quizService.evaluateQuiz(quizId, request);
         return ResponseEntity.ok(response);
     }

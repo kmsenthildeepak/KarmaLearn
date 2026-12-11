@@ -6,9 +6,14 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.karmalearn.client.KarmaLearnAiClient;
 import com.karmalearn.dto.competency.CompetencyUpdateAiRequest;
 import com.karmalearn.dto.competency.CompetencyUpdateResponse;
+import com.karmalearn.dto.document.CompetencyMappingDto;
 import com.karmalearn.dto.quiz.*;
+import com.karmalearn.entity.DocumentRecord;
 import com.karmalearn.entity.QuizSession;
+import com.karmalearn.exception.AuthenticationException;
 import com.karmalearn.exception.ResourceNotFoundException;
+import com.karmalearn.repository.DocumentRecordRepository;
+import com.karmalearn.repository.LearnerRepository;
 import com.karmalearn.repository.QuizSessionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -17,15 +22,21 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 @Service
 public class QuizService {
 
     private static final Logger logger = LoggerFactory.getLogger(QuizService.class);
+    private static final Set<String> VALID_DIFFICULTIES = Set.of("easy", "medium", "hard", "mixed");
 
     private final KarmaLearnAiClient aiClient;
     private final QuizSessionRepository quizSessionRepository;
+    private final DocumentRecordRepository documentRecordRepository;
+    private final LearnerRepository learnerRepository;
     private final ObjectMapper objectMapper;
     private final LearnerService learnerService;
     private final CompetencyService competencyService;
@@ -33,11 +44,15 @@ public class QuizService {
     public QuizService(
             KarmaLearnAiClient aiClient,
             QuizSessionRepository quizSessionRepository,
+            DocumentRecordRepository documentRecordRepository,
+            LearnerRepository learnerRepository,
             ObjectMapper objectMapper,
             LearnerService learnerService,
             CompetencyService competencyService) {
         this.aiClient = aiClient;
         this.quizSessionRepository = quizSessionRepository;
+        this.documentRecordRepository = documentRecordRepository;
+        this.learnerRepository = learnerRepository;
         this.objectMapper = objectMapper;
         this.learnerService = learnerService;
         this.competencyService = competencyService;
@@ -45,12 +60,42 @@ public class QuizService {
 
     @Transactional
     public QuizGenerateResponse generateQuiz(QuizGenerateAppRequest request) {
+        if (request.getLearnerId() == null || request.getLearnerId().isBlank()) {
+            throw new IllegalArgumentException("learnerId is required for quiz generation");
+        }
+        if (request.getTopic() == null || request.getTopic().isBlank()) {
+            throw new IllegalArgumentException("topic is required for quiz generation");
+        }
+        if (request.getCompetency() == null || request.getCompetency().isBlank()) {
+            throw new IllegalArgumentException("competency is required for quiz generation");
+        }
+
+        String difficulty = request.getDifficulty() != null ? request.getDifficulty().trim().toLowerCase(Locale.ROOT) : "medium";
+        if (!VALID_DIFFICULTIES.contains(difficulty)) {
+            throw new IllegalArgumentException("Invalid difficulty '" + request.getDifficulty() + "'. Allowed: easy, medium, hard, mixed");
+        }
+
+        if (!learnerRepository.existsByLearnerId(request.getLearnerId())) {
+            throw new ResourceNotFoundException("Learner not found with ID: " + request.getLearnerId());
+        }
+
+        // If document metadata exists in DB, validate ownership and topic/competency consistency
+        Optional<DocumentRecord> docOpt = documentRecordRepository.findByDocumentId(request.getDocumentId());
+        if (docOpt.isPresent()) {
+            DocumentRecord docRecord = docOpt.get();
+            if (docRecord.getLearnerId() != null && !docRecord.getLearnerId().isBlank()
+                    && !docRecord.getLearnerId().equalsIgnoreCase(request.getLearnerId())) {
+                throw new AuthenticationException("Unauthorized: document '" + request.getDocumentId() + "' belongs to another learner");
+            }
+            validateDocumentQuizConsistency(docRecord, request.getTopic(), request.getCompetency());
+        }
+
         QuizGenerateAiRequest aiRequest = QuizGenerateAiRequest.builder()
                 .documentId(request.getDocumentId())
                 .learnerId(request.getLearnerId())
-                .topic(request.getTopic())
-                .competency(request.getCompetency())
-                .difficulty(request.getDifficulty())
+                .topic(request.getTopic().trim())
+                .competency(request.getCompetency().trim())
+                .difficulty(difficulty)
                 .questionCount(request.getQuestionCount() != null ? request.getQuestionCount() : 5)
                 .excludedQuestions(request.getExcludedQuestions())
                 .build();
@@ -70,7 +115,7 @@ public class QuizService {
                 .learnerId(request.getLearnerId())
                 .topic(response.getTopic())
                 .competency(response.getCompetency())
-                .difficulty(request.getDifficulty())
+                .difficulty(difficulty)
                 .totalQuestions(response.getTotalQuestions())
                 .questionsJson(questionsJson)
                 .status("GENERATED")
@@ -79,6 +124,53 @@ public class QuizService {
         quizSessionRepository.save(session);
 
         return response;
+    }
+
+    private void validateDocumentQuizConsistency(DocumentRecord docRecord, String requestedTopic, String requestedComp) {
+        if (docRecord.getCompetencyMappingsJson() != null && !docRecord.getCompetencyMappingsJson().isBlank()) {
+            try {
+                List<CompetencyMappingDto> mappings = objectMapper.readValue(
+                        docRecord.getCompetencyMappingsJson(),
+                        new TypeReference<List<CompetencyMappingDto>>() {}
+                );
+                if (!mappings.isEmpty()) {
+                    boolean compMatch = mappings.stream().anyMatch(
+                            m -> m.getCompetency() != null && m.getCompetency().equalsIgnoreCase(requestedComp.trim())
+                    );
+                    if (!compMatch) {
+                        List<String> validComps = mappings.stream().map(CompetencyMappingDto::getCompetency).toList();
+                        throw new IllegalArgumentException(
+                                "Requested competency '" + requestedComp + "' is inconsistent with analyzed document competencies " + validComps
+                        );
+                    }
+                }
+            } catch (JsonProcessingException e) {
+                logger.warn("Could not parse competencyMappingsJson for doc {}: {}", docRecord.getDocumentId(), e.getMessage());
+            }
+        }
+        if (docRecord.getTopicsJson() != null && !docRecord.getTopicsJson().isBlank()) {
+            try {
+                List<String> topics = objectMapper.readValue(
+                        docRecord.getTopicsJson(),
+                        new TypeReference<List<String>>() {}
+                );
+                if (!topics.isEmpty()) {
+                    String reqTopicLow = requestedTopic.trim().toLowerCase(Locale.ROOT);
+                    String reqCompLow = requestedComp.trim().toLowerCase(Locale.ROOT);
+                    boolean topicMatch = topics.stream().anyMatch(t -> {
+                        String tl = t.toLowerCase(Locale.ROOT);
+                        return tl.equals(reqTopicLow) || tl.contains(reqTopicLow) || reqTopicLow.contains(tl);
+                    }) || reqTopicLow.equals(reqCompLow);
+                    if (!topicMatch) {
+                        throw new IllegalArgumentException(
+                                "Requested topic '" + requestedTopic + "' does not belong to analyzed document topics " + topics
+                        );
+                    }
+                }
+            } catch (JsonProcessingException e) {
+                logger.warn("Could not parse topicsJson for doc {}: {}", docRecord.getDocumentId(), e.getMessage());
+            }
+        }
     }
 
     @Transactional
@@ -95,16 +187,29 @@ public class QuizService {
             }
         }
 
-        String learnerId = (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank())
-                ? request.getLearnerId()
-                : (session.getLearnerId() != null && !session.getLearnerId().isBlank() ? session.getLearnerId() : "LEARNER-ARUN-001");
-
-        String competency = session.getCompetency();
-        if (competency == null || competency.isBlank()) {
-            competency = "Data Visualization";
+        if (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank()
+                && session.getLearnerId() != null && !session.getLearnerId().isBlank()
+                && !session.getLearnerId().equalsIgnoreCase(request.getLearnerId())) {
+            throw new AuthenticationException("Unauthorized: quiz '" + quizId + "' belongs to another learner");
         }
 
-        Double previousScore = 45.0;
+        String learnerId = (request != null && request.getLearnerId() != null && !request.getLearnerId().isBlank())
+                ? request.getLearnerId()
+                : session.getLearnerId();
+
+        if (learnerId == null || learnerId.isBlank()) {
+            throw new IllegalArgumentException("learnerId is required to evaluate quiz " + quizId);
+        }
+
+        String competency = session.getCompetency();
+        if ((competency == null || competency.isBlank()) && cachedQuestions != null && !cachedQuestions.isEmpty()) {
+            competency = cachedQuestions.get(0).getCompetency();
+        }
+        if (competency == null || competency.isBlank()) {
+            throw new IllegalArgumentException("Competency metadata missing for quiz session: " + quizId);
+        }
+
+        Double previousScore = 0.0;
         try {
             Map<String, Double> compMap = learnerService.getLearnerCompetencyMap(learnerId);
             if (compMap != null && compMap.containsKey(competency) && compMap.get(competency) != null) {

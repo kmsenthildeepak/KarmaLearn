@@ -132,3 +132,24 @@ def test_dynamic_ai_summary_reflects_evaluated_scores(competency_service):
     assert "Statistical Analysis (90%)" in res.ai_summary
     assert "Data Visualization (gap of 40 points)" in res.ai_summary
 
+
+def test_zero_and_negative_gaps_ai_summary_accurate(competency_service):
+    """Negative and zero gaps mean exceeding/meeting baseline, and AI summary never prints 'None'."""
+    current = {
+        "Statistical Analysis": 95.0,
+        "Data Visualization": 80.0,
+        "Python": 85.0,
+        "Data Management": 80.0,
+        "Communication": 90.0,
+    }
+    req = CompetencyAnalyzeRequest(
+        role="Statistical Officer",
+        current_scores=current,
+    )
+    res = competency_service.analyze_gaps(req)
+    assert all(g.gap <= 0.0 for g in res.gaps)
+    assert all(g.priority == "LOW" for g in res.gaps)
+    assert "None" not in res.ai_summary
+    summary_lower = res.ai_summary.lower()
+    assert "satisfy or exceed" in summary_lower or "meet or exceed" in summary_lower
+

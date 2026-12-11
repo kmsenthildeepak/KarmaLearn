@@ -56,7 +56,7 @@ export default function GapAnalysisScreen({ learnerId = "LEARNER-ARUN-001", lear
       <ScreenHeader
         eyebrow="Step 3 of the loop"
         title="AI Competency Analysis"
-        subtitle={`Required competency levels for ${data?.role || "Statistical Officer"}, compared against assessed database levels.`}
+        subtitle={`Required competency levels for ${data?.role || learner?.role || "Assigned Role"}, compared against assessed database levels.`}
       />
 
       {data?.disclaimer && (
@@ -94,7 +94,11 @@ export default function GapAnalysisScreen({ learnerId = "LEARNER-ARUN-001", lear
                       <td style={{ padding: "11px 16px", color: COLORS.muted }}>{Math.round(r.required_score)}%</td>
                       <td style={{ padding: "11px 16px", color: COLORS.muted }}>{Math.round(r.current_score)}%</td>
                       <td style={{ padding: "11px 16px", fontWeight: 700, color: gapColor(r.gap) }}>
-                        {r.gap > 0 ? `+${Math.round(r.gap)}%` : `${Math.round(r.gap)}%`}
+                        {r.gap > 0
+                          ? `+${Math.round(r.gap)}%`
+                          : r.gap < 0
+                            ? `${Math.round(r.gap)}% (above target)`
+                            : "0% (on target)"}
                       </td>
                       <td style={{ padding: "11px 16px" }}>
                         <span style={{
@@ -117,7 +121,11 @@ export default function GapAnalysisScreen({ learnerId = "LEARNER-ARUN-001", lear
               AI Identified Priority Gaps
             </div>
             <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-              {gaps.filter((g) => g.priority === "HIGH" || g.priority === "MEDIUM").map((g, i) => {
+              {gaps.filter((g) => g.priority === "HIGH" || g.priority === "MEDIUM").length === 0 ? (
+                <div style={{ fontFamily: FONT_BODY, fontSize: 13, color: COLORS.teal }}>
+                  No deficiency gaps detected — all competencies meet or exceed role baseline targets.
+                </div>
+              ) : gaps.filter((g) => g.priority === "HIGH" || g.priority === "MEDIUM").map((g, i) => {
                 const pStyle = priorityBadgeStyle(g.priority);
                 return (
                   <div key={g.competency} style={{ display: "flex", alignItems: "center", gap: 10, fontFamily: FONT_BODY, fontSize: 13.5 }}>

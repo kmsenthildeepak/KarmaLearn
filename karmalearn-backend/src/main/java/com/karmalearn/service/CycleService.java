@@ -17,6 +17,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.Map;
 
 @Service
@@ -45,11 +46,13 @@ public class CycleService {
 
     @Transactional
     public CycleResponse runCycle(CycleAppRequest request) {
+        long cycleWallStartNs = System.nanoTime();
         String learnerId = request.getLearnerId();
         Learner learner = learnerRepository.findByLearnerId(learnerId)
                 .orElseThrow(() -> new ResourceNotFoundException("Learner not found with ID: " + learnerId));
 
         Map<String, Double> currentCompetencies = learnerService.getLearnerCompetencyMap(learnerId);
+        double dbReadMs = roundMs(System.nanoTime() - cycleWallStartNs);
 
         String effectiveRole = learner.getRole() != null && !learner.getRole().isBlank()
                 ? learner.getRole()
@@ -69,7 +72,32 @@ public class CycleService {
                 .quizAnswerStrategy(request.getQuizAnswerStrategy() != null ? request.getQuizAnswerStrategy() : "perfect")
                 .build();
 
+        long aiHttpStartNs = System.nanoTime();
         CycleResponse response = aiClient.runLearningCycle(aiRequest);
+        double aiHttpMs = roundMs(System.nanoTime() - aiHttpStartNs);
+
+        long dbWriteStartNs = System.nanoTime();
+        Map<String, Double> mergedTimings = new LinkedHashMap<>();
+        if (response.getTimings() != null) {
+            mergedTimings.putAll(response.getTimings());
+        }
+        mergedTimings.putIfAbsent("ai_internal_duration_ms", mergedTimings.getOrDefault("total_duration_ms", 0.0));
+        mergedTimings.put("ai_service_http_ms", aiHttpMs);
+        mergedTimings.put("spring_boot_db_read_ms", dbReadMs);
+
+        if ("completed".equalsIgnoreCase(response.getCycleStatus()) && response.getUpdatedCompetencyProfile() != null) {
+            for (Map.Entry<String, Double> entry : response.getUpdatedCompetencyProfile().entrySet()) {
+                learnerService.updateLearnerCompetency(learnerId, entry.getKey(), entry.getValue(), "CONTINUOUS_CYCLE");
+            }
+            logger.info("Updated competencies for learner '{}' from cycle results", learnerId);
+        }
+
+        double dbWriteMs = roundMs(System.nanoTime() - dbWriteStartNs);
+        double totalSpringMs = roundMs(System.nanoTime() - cycleWallStartNs);
+        mergedTimings.put("spring_boot_db_write_ms", dbWriteMs);
+        mergedTimings.put("spring_boot_total_ms", totalSpringMs);
+        mergedTimings.put("total_duration_ms", totalSpringMs);
+        response.setTimings(mergedTimings);
 
         String initialCompJson = "";
         String updatedCompJson = "";
@@ -84,7 +112,7 @@ public class CycleService {
             initialRecJson = objectMapper.writeValueAsString(response.getInitialLearningPath());
             finalRecJson = objectMapper.writeValueAsString(response.getUpdatedLearningPath());
             stagesJson = objectMapper.writeValueAsString(response.getStageRecords());
-            timingsJson = objectMapper.writeValueAsString(response.getTimings());
+            timingsJson = objectMapper.writeValueAsString(mergedTimings);
         } catch (JsonProcessingException e) {
             logger.warn("Failed to serialize learning cycle JSON fields: {}", e.getMessage());
         }
@@ -105,14 +133,11 @@ public class CycleService {
 
         learningCycleRepository.save(cycle);
 
-        if (response.getUpdatedCompetencyProfile() != null) {
-            for (Map.Entry<String, Double> entry : response.getUpdatedCompetencyProfile().entrySet()) {
-                learnerService.updateLearnerCompetency(learnerId, entry.getKey(), entry.getValue());
-            }
-            logger.info("Updated competencies for learner '{}' from cycle results", learnerId);
-        }
-
         return response;
+    }
+
+    private double roundMs(long nanos) {
+        return Math.round((nanos / 1_000_000.0) * 100.0) / 100.0;
     }
 
     @Transactional(readOnly = true)

@@ -230,4 +230,103 @@ class QuizControllerTest {
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404));
     }
+
+    @Autowired
+    private com.karmalearn.repository.DocumentRecordRepository documentRecordRepository;
+
+    @Test
+    void testGenerateQuizRejectsBlankCompetencyAndTopic() throws Exception {
+        QuizGenerateAppRequest request = QuizGenerateAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-001")
+                .topic(" ")
+                .competency("")
+                .difficulty("medium")
+                .questionCount(5)
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/generate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void testGenerateQuizRejectsMismatchedDocumentCompetency() throws Exception {
+        com.karmalearn.entity.DocumentRecord doc = com.karmalearn.entity.DocumentRecord.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-NET-MISMATCH")
+                .filename("UnitV_Application_Layer.docx")
+                .fileType("docx")
+                .topicsJson("[\"Application Layer Protocols\"]")
+                .competencyMappingsJson("[{\"competency\":\"Computer Networks\",\"confidence\":0.75}]")
+                .build();
+        documentRecordRepository.save(doc);
+
+        QuizGenerateAppRequest request = QuizGenerateAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-NET-MISMATCH")
+                .topic("Application Layer Protocols")
+                .competency("Data Visualization")
+                .difficulty("medium")
+                .questionCount(5)
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/generate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("Computer Networks")));
+    }
+
+    @Test
+    void testGenerateQuizRejectsCrossLearnerAccessWhenAuthenticated() throws Exception {
+        String loginBody = "{\"username\":\"elakkian@gmail.com\",\"password\":\"Demo@123\"}";
+        String loginResp = mockMvc.perform(post("/api/auth/login")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(loginBody))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        String token = objectMapper.readTree(loginResp).get("token").asText();
+
+        QuizGenerateAppRequest request = QuizGenerateAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-001")
+                .topic("Charts")
+                .competency("Data Visualization")
+                .difficulty("medium")
+                .questionCount(5)
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/generate")
+                .header("Authorization", "Bearer " + token)
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void testEvaluateQuizFailsWhenSessionCompetencyBlank() throws Exception {
+        QuizSession session = QuizSession.builder()
+                .quizId("QUIZ-NO-COMP")
+                .learnerId("LEARNER-ARUN-001")
+                .documentId("DOC-001")
+                .topic("Charts")
+                .competency(" ")
+                .difficulty("medium")
+                .totalQuestions(1)
+                .status("GENERATED")
+                .build();
+        quizSessionRepository.save(session);
+
+        QuizEvaluateAppRequest request = QuizEvaluateAppRequest.builder()
+                .learnerId("LEARNER-ARUN-001")
+                .answers(Map.of("Q1", 0))
+                .build();
+
+        mockMvc.perform(post("/api/quizzes/QUIZ-NO-COMP/evaluate")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isBadRequest());
+    }
 }

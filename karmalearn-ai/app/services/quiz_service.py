@@ -38,8 +38,27 @@ class QuizService:
         with source chunk IDs and page citations.
         """
         quiz_id = f"QUIZ-{uuid.uuid4().hex[:8].upper()}"
-        target_topic = request.topic or "Data Visualization"
-        target_comp = request.competency or "Data Visualization"
+        doc_meta = self.rag.get_document_metadata(request.document_id)
+
+        raw_topic = (request.topic or "").strip()
+        raw_comp = (request.competency or "").strip()
+
+        target_topic = raw_topic or (doc_meta["topics_detected"][0] if doc_meta and doc_meta.get("topics_detected") else "")
+        target_comp = raw_comp or (doc_meta["extracted_competencies"][0] if doc_meta and doc_meta.get("extracted_competencies") else "")
+
+        if not target_topic:
+            raise ValueError(
+                f"Quiz topic is required and could not be determined from document '{request.document_id}'."
+            )
+        if not target_comp:
+            raise ValueError(
+                f"Quiz competency is required and could not be determined from document '{request.document_id}'."
+            )
+
+        valid_difficulties = {"easy", "medium", "hard", "mixed"}
+        diff_norm = (request.difficulty or "medium").strip().lower()
+        if diff_norm not in valid_difficulties:
+            raise ValueError(f"Invalid difficulty '{request.difficulty}'. Allowed: easy, medium, hard, mixed.")
 
         session_key = f"{request.document_id}:{request.learner_id or 'default'}:{target_topic}"
         served_so_far = self._served_history.get(session_key, [])
@@ -48,30 +67,72 @@ class QuizService:
         log_stage("QUIZ_GENERATION", "started", {
             "doc_id": request.document_id,
             "topic": target_topic,
+            "competency": target_comp,
             "excluded_count": len(excluded_list)
         })
 
         # 1. Retrieve grounded context chunks via RAG
         # Strip any course codes (e.g., U21Cs303) from target topic for search query
         clean_topic = re.sub(r"\b[A-Z]{1,4}\d{2,4}[A-Z0-9]*\b", "", target_topic, flags=re.IGNORECASE).strip()
-        query_parts = [p for p in [clean_topic, target_comp] if p]
-        clean_query = " ".join(query_parts) if query_parts else "data visualization"
+        extra_topics: list[str] = []
+        if doc_meta and doc_meta.get("topics_detected"):
+            doc_topics_list = doc_meta["topics_detected"]
+            if not raw_topic or raw_topic.strip().lower() == str(doc_topics_list[0]).strip().lower():
+                extra_topics = [
+                    re.sub(r"\b[A-Z]{1,4}\d{2,4}[A-Z0-9]*\b", "", str(t), flags=re.IGNORECASE).strip()
+                    for t in doc_topics_list[:6]
+                ]
+        query_parts = list(dict.fromkeys([p for p in [clean_topic, *extra_topics, target_comp] if p]))
+        if not query_parts:
+            raise ValueError("Cannot construct retrieval query without valid topic or competency.")
+        clean_query = " ".join(query_parts)
 
-        retrieved_chunks = self.rag.retrieve_relevant_chunks(
+        scored_chunks = self.rag.retrieve_chunks_with_scores(
             document_id=request.document_id,
             query=clean_query,
             top_k=max(50, request.question_count * 8)
         )
+        retrieved_chunks = [c for c, _ in scored_chunks]
 
         if not retrieved_chunks:
-            # Fallback to all document chunks if query-specific search yielded empty
-            retrieved_chunks = self.rag.get_all_chunks(request.document_id)
+            # Check if document exists at all in vector store
+            all_doc_chunks = self.rag.get_all_chunks(request.document_id)
+            if not all_doc_chunks:
+                raise ValueError(f"No indexed content available for document '{request.document_id}'. Please upload/analyze first.")
+            retrieved_chunks = all_doc_chunks
+            scored_chunks = [(c, 0.0) for c in retrieved_chunks]
 
-        if not retrieved_chunks:
-            raise ValueError(f"No indexed content available for document '{request.document_id}'. Please upload/analyze first.")
+        all_chunks_for_doc = self.rag.get_all_chunks(request.document_id) or retrieved_chunks
+        full_doc_text_lower = " ".join(c.text.lower() for c in all_chunks_for_doc)
+
+        # Validate consistency between requested topic/competency and analyzed document metadata
+        if doc_meta:
+            doc_comps = doc_meta.get("extracted_competencies", [])
+            doc_topics = doc_meta.get("topics_detected", [])
+            if doc_comps and target_comp.lower() not in {c.lower() for c in doc_comps}:
+                if target_comp.lower() not in full_doc_text_lower:
+                    raise ValueError(
+                        f"Requested competency '{target_comp}' is inconsistent with analyzed document competencies {doc_comps}."
+                    )
+            if raw_topic and doc_topics:
+                topic_l = raw_topic.lower()
+                doc_topics_l = [t.lower() for t in doc_topics]
+                in_doc_topics = any(topic_l == t or topic_l in t or t in topic_l for t in doc_topics_l)
+                in_doc_comps = any(topic_l == c.lower() for c in doc_comps)
+                if not in_doc_topics and not in_doc_comps and topic_l not in full_doc_text_lower:
+                    raise ValueError(
+                        f"Requested topic '{raw_topic}' is inconsistent with analyzed document topics {doc_topics}."
+                    )
+
+        logger.info(
+            f"[RAG_QUIZ_TRACE] document_id='{request.document_id}' | query='{clean_query}' | "
+            f"retrieved_chunk_ids={[c.chunk_id for c, _ in scored_chunks[:10]]} | "
+            f"retrieved_scores={[round(float(s), 3) for _, s in scored_chunks[:10]]}"
+        )
 
         available_chunk_ids = {c.chunk_id for c in retrieved_chunks}
         chunk_text_map = {c.chunk_id: c.text for c in retrieved_chunks}
+        chunk_page_map = {c.chunk_id: c.page_or_slide for c in retrieved_chunks}
 
         context_blocks = []
         for ch in retrieved_chunks:
@@ -118,14 +179,19 @@ class QuizService:
                         continue
 
                     idx = len(seen_in_quiz)
-                    fallback_ch = retrieved_chunks[idx % len(retrieved_chunks)]
-                    if "source_chunk_ids" not in item or not item["source_chunk_ids"]:
-                        item["source_chunk_ids"] = [fallback_ch.chunk_id]
-                    if "page_or_slide" not in item:
-                        item["page_or_slide"] = fallback_ch.page_or_slide
-                    if "competency" not in item:
+                    # Strict provenance requirement: NEVER fabricate source_chunk_ids or page_or_slide after generation
+                    if not item.get("source_chunk_ids"):
+                        logger.warning(f"Rejected MCQ without source_chunk_ids provenance: '{q_raw[:60]}'")
+                        continue
+                    if item.get("page_or_slide") is None:
+                        logger.warning(f"Rejected MCQ without page_or_slide provenance: '{q_raw[:60]}'")
+                        continue
+                    if not item.get("source_quote") or len(str(item.get("source_quote", "")).strip()) < 10:
+                        logger.warning(f"Rejected MCQ without valid source_quote: '{q_raw[:60]}'")
+                        continue
+                    if not item.get("competency"):
                         item["competency"] = target_comp
-                    if "topic" not in item:
+                    if not item.get("topic"):
                         item["topic"] = target_topic
                     item["question_id"] = f"{quiz_id}-Q{idx + 1:02d}"
 
@@ -134,7 +200,8 @@ class QuizService:
                         mcq_obj,
                         existing_questions=seen_in_quiz,
                         available_chunk_ids=available_chunk_ids,
-                        chunk_text_map=chunk_text_map
+                        chunk_text_map=chunk_text_map,
+                        chunk_page_map=chunk_page_map
                     )
                     if val.is_valid:
                         seen_in_quiz.add(q_raw)
@@ -175,6 +242,11 @@ class QuizService:
         # Re-index question IDs cleanly
         for idx, q in enumerate(final_questions, start=1):
             q.question_id = f"{quiz_id}-Q{idx:02d}"
+            logger.info(
+                f"[RAG_QUIZ_SELECTED] document_id='{request.document_id}' | question_id='{q.question_id}' | "
+                f"source_chunk_ids={q.source_chunk_ids} | page_or_slide={q.page_or_slide} | "
+                f"source_quote='{(q.source_quote or '')[:80]}'"
+            )
 
         # Update history with newly served questions
         if session_key not in self._served_history:

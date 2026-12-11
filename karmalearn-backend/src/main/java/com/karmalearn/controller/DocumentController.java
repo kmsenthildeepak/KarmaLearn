@@ -1,6 +1,7 @@
 package com.karmalearn.controller;
 
 import com.karmalearn.dto.document.DocumentAnalysisResponse;
+import com.karmalearn.service.AuthService;
 import com.karmalearn.service.DocumentService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -22,16 +23,23 @@ public class DocumentController {
     );
 
     private final DocumentService documentService;
+    private final AuthService authService;
 
-    public DocumentController(DocumentService documentService) {
+    public DocumentController(DocumentService documentService, AuthService authService) {
         this.documentService = documentService;
+        this.authService = authService;
     }
 
     @PostMapping(value = "/analyze", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @Operation(summary = "Upload and analyze learning document", description = "Extracts text, segments chunks, extracts topics, creates FAISS embeddings, and maps to competencies")
     public ResponseEntity<DocumentAnalysisResponse> analyzeDocument(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "learnerId", required = false) String learnerId) {
+            @RequestParam(value = "learnerId", required = false) String learnerId,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+
+        if (learnerId != null && !learnerId.isBlank()) {
+            authService.validateLearnerAccess(authHeader, learnerId);
+        }
 
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded file cannot be null or empty");

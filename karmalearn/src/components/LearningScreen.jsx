@@ -40,20 +40,32 @@ export default function LearningScreen({ learnerId = "LEARNER-ARUN-001", gapsDat
   const learningPaths = recommendations?.learning_paths || [];
   const allResources = recommendations?.all_ranked_resources || [];
   const totalHours = recommendations?.total_recommended_hours || 0;
+  const recommendationMode = recommendations?.recommendation_mode || "REMEDIATION";
+  const recommendationNote = recommendations?.recommendation_note;
 
   return (
     <div>
       <ScreenHeader
         eyebrow="Step 4 of the loop"
         title="Your Personalized Learning Path"
-        subtitle="Based on your verified competency gaps, AI recommends hybrid resources from iGOT Karmayogi and TPAC/NSSTA."
+        subtitle="Hybrid course recommendations synthesized from curated prototype catalogs modeled after iGOT Karmayogi & TPAC/NSSTA."
       />
 
       {error && <ErrorAlert message={error} onRetry={loadRecommendations} />}
-      {loading && <AILoadingLine text="AI is synthesizing personalized learning recommendations from iGOT & TPAC catalogs..." />}
+      {loading && <AILoadingLine text="Synthesizing personalized learning recommendations from prototype course catalogs..." />}
 
       {recommendations && !loading && (
         <>
+          {recommendationNote && (
+            <div style={{
+              background: "#FFF9E6", border: `1px solid ${COLORS.saffron}50`, borderRadius: 8,
+              padding: "12px 16px", marginBottom: 16, fontFamily: FONT_BODY, fontSize: 12.5, color: COLORS.ink,
+            }}>
+              <strong style={{ marginRight: 6 }}>[{recommendationMode}]</strong>
+              {recommendationNote}
+            </div>
+          )}
+
           {/* Header Summary */}
           <div style={{
             background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 10,

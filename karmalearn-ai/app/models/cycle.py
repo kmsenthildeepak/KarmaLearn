@@ -86,6 +86,14 @@ class ContinuousLearningCycleResponse(BaseModel):
     """
     cycle_id: str = Field(..., description="Unique cycle execution identifier")
     learner_profile: LearnerProfile
+    baseline_competencies: dict[str, float] = Field(
+        default_factory=dict,
+        description="Initial baseline competencies provided before assessment"
+    )
+    assessed_competencies: dict[str, float] = Field(
+        default_factory=dict,
+        description="Competency scores produced by Stage 2 assessment evaluation"
+    )
     assessment: Optional[AssessmentGenerateResponse] = None
     assessment_result: Optional[AssessmentEvaluateResponse] = None
     initial_competency_analysis: Optional[CompetencyAnalyzeResponse] = None
@@ -104,5 +112,6 @@ class ContinuousLearningCycleResponse(BaseModel):
     cycle_status: str = Field("completed", description="Overall cycle status: completed, failed, or partial")
     stage_records: list[StageExecutionRecord] = Field(default_factory=list, description="Stage-by-stage execution trace")
     timings: dict[str, float] = Field(default_factory=dict, description="Stage duration map in milliseconds")
+    orchestration_metadata: Optional[dict[str, Any]] = Field(None, description="Execution mode, provider, and telemetry provenance metadata")
     failed_stage: Optional[str] = Field(None, description="Name of stage that failed, if any")
     error_message: Optional[str] = Field(None, description="Error message on failure")

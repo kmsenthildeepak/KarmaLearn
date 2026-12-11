@@ -70,6 +70,14 @@ class LearningRecommendResponse(BaseModel):
     role: str
     department: str
     disclaimer: str
+    recommendation_mode: str = Field(
+        "REMEDIATION",
+        description="REMEDIATION when positive competency gaps exist, ENRICHMENT when all evaluated competencies meet or exceed thresholds"
+    )
+    recommendation_note: Optional[str] = Field(
+        None,
+        description="Explicit explanation of path selection and hour calculation"
+    )
     total_recommended_hours: float
     learning_paths: list[CompetencyLearningPath]
     all_ranked_resources: list[RankedResource]

@@ -85,7 +85,7 @@ export async function apiRequest(endpoint, options = {}) {
     }
     // Network errors (backend not running or connection refused)
     throw new ApiError(
-      "Unable to connect to KarmaLearn backend. Please ensure the backend is running at http://localhost:8081.",
+      `Unable to connect to KarmaLearn backend (${API_BASE_URL}). Please verify the backend service is reachable.`,
       0,
       err.message
     );

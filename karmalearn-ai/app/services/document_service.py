@@ -191,16 +191,17 @@ class DocumentService:
             "the", "and", "for", "with", "this", "that", "from", "into", "chapter", "section",
             "page", "introduction", "overview", "summary", "conclusion", "table", "figure",
             "official", "statistics", "report", "learning", "materials", "module", "unit", "part",
-            "principles", "release"
+            "principles", "release", "over", "under", "between", "through", "running", "using",
+            "based", "uniquely", "identifying", "protocol", "protocols", "system", "systems"
         }
 
-        # 1. Heading Extraction: Strip "Chapter \d+:" or "Section \d+:" and extract actual topics
+        # 1. Heading Extraction: Strip "Chapter \d+:", "Section \d+:", "Unit IV:" and extract actual topics
         lines = full_text.split("\n")
         for line in lines[:300]:
             clean_line = line.strip()
             if not clean_line:
                 continue
-            is_explicit_heading = bool(re.match(r"^(?:#{1,4}\s+|Chapter\s+\d+|Section\s+\d+)", clean_line, re.IGNORECASE))
+            is_explicit_heading = bool(re.match(r"^(?:#{1,4}\s+|Chapter\s+\d+|Section\s+\d+|Unit\s+[IVX\d]+)", clean_line, re.IGNORECASE))
             is_title_line = (
                 len(clean_line.split()) <= 5
                 and not clean_line.endswith((".", ",", ";"))
@@ -209,7 +210,7 @@ class DocumentService:
             if not (is_explicit_heading or is_title_line):
                 continue
             sub_title = re.sub(
-                r"^(?:#{1,4}\s+|Chapter\s+\d+\s*:\s*|Section\s+\d+\s*:\s*)",
+                r"^(?:#{1,4}\s+|Chapter\s+\d+\s*[:\-]\s*|Section\s+\d+\s*[:\-]\s*|Unit\s+[IVX\d]+\s*[:\-]?\s*)",
                 "",
                 clean_line,
                 flags=re.IGNORECASE
@@ -290,7 +291,7 @@ class DocumentService:
                 break
 
         if not final_topics:
-            final_topics = ["General Statistics"]
+            final_topics = ["General Document Content"]
 
         # Tag chunks with detected topics that appear within chunk text
         for ch in chunks:
@@ -367,8 +368,8 @@ class DocumentService:
             top_name, top_conf = scored_competencies[0]
             filtered = [CompetencyMapping(competency=top_name, confidence=top_conf)]
         elif not filtered:
-            # Default to foundational Statistical Analysis if no domain keyword matched
-            filtered = [CompetencyMapping(competency="Statistical Analysis", confidence=0.50)]
+            logger.info("No framework competency matched document content; returning empty competency mapping.")
+            return []
 
         return filtered[:4]
 

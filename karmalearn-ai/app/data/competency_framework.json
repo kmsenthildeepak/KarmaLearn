@@ -130,6 +130,11 @@
           "name": "Open Data",
           "description": "Principles, formats, and licensing of open government data dissemination.",
           "subcompetencies": ["Data.gov.in Guidelines", "Machine Readable Formats (CSV/JSON)", "Open Government Licensing"]
+        },
+        {
+          "name": "Computer Networks",
+          "description": "Network protocols, transport layer, application layer, TCP, UDP, sockets, HTTP, SMTP, DNS, Telnet, FTP, URI, and IP subnetting.",
+          "subcompetencies": ["Transport Layer", "Application Layer", "TCP and UDP", "IP Subnetting", "Sockets and Ports", "Network Protocols", "SMTP", "DNS", "HTTP", "Telnet"]
         }
       ]
     },

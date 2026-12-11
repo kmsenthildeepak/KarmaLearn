@@ -15,6 +15,12 @@ public class LearningRecommendResponse {
     private String department;
     private String disclaimer;
 
+    @JsonProperty("recommendation_mode")
+    private String recommendationMode;
+
+    @JsonProperty("recommendation_note")
+    private String recommendationNote;
+
     @JsonProperty("total_recommended_hours")
     private Double totalRecommendedHours;
 

@@ -3,6 +3,7 @@ package com.karmalearn.controller;
 import com.karmalearn.dto.cycle.CycleAppRequest;
 import com.karmalearn.dto.cycle.CycleResponse;
 import com.karmalearn.entity.LearningCycle;
+import com.karmalearn.service.AuthService;
 import com.karmalearn.service.CycleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -16,14 +17,19 @@ import org.springframework.web.bind.annotation.*;
 public class CycleController {
 
     private final CycleService cycleService;
+    private final AuthService authService;
 
-    public CycleController(CycleService cycleService) {
+    public CycleController(CycleService cycleService, AuthService authService) {
         this.cycleService = cycleService;
+        this.authService = authService;
     }
 
     @PostMapping
     @Operation(summary = "Execute continuous learning cycle", description = "Orchestrates assessment, gap analysis, recommendation, document analysis, RAG, quiz, feedback, and competency update")
-    public ResponseEntity<CycleResponse> runCycle(@Valid @RequestBody CycleAppRequest request) {
+    public ResponseEntity<CycleResponse> runCycle(
+            @Valid @RequestBody CycleAppRequest request,
+            @RequestHeader(value = "Authorization", required = false) String authHeader) {
+        authService.validateLearnerAccess(authHeader, request.getLearnerId());
         CycleResponse response = cycleService.runCycle(request);
         return ResponseEntity.ok(response);
     }

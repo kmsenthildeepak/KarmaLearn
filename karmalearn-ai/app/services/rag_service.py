@@ -5,13 +5,58 @@ import math
 import os
 import re
 from pathlib import Path
-from typing import Optional
-import faiss
+from typing import Any, Optional
 import numpy as np
 
 from app.core.config import settings
 from app.core.logging import logger, log_stage
 from app.models.document import DocumentChunk
+
+try:
+    import faiss  # type: ignore[import-untyped]
+    _FAISS_AVAILABLE = True
+    _FAISS_IMPORT_ERROR: Optional[str] = None
+except (ImportError, OSError) as exc:
+    faiss = None  # type: ignore[assignment]
+    _FAISS_AVAILABLE = False
+    _FAISS_IMPORT_ERROR = str(exc)
+
+
+class _NumpyIndexFlatIP:
+    """Exact inner-product index fallback when native FAISS library cannot load."""
+
+    def __init__(self, dimension: int):
+        self.d = dimension
+        self._vectors = np.empty((0, dimension), dtype=np.float32)
+
+    @property
+    def ntotal(self) -> int:
+        return int(self._vectors.shape[0])
+
+    def add(self, vectors: np.ndarray) -> None:
+        arr = np.asarray(vectors, dtype=np.float32)
+        if arr.ndim == 1:
+            arr = arr.reshape(1, -1)
+        if self._vectors.shape[0] == 0:
+            self._vectors = arr.copy()
+        else:
+            self._vectors = np.vstack([self._vectors, arr])
+
+    def search(self, query_vec: np.ndarray, k: int) -> tuple[np.ndarray, np.ndarray]:
+        if self.ntotal == 0 or k <= 0:
+            return np.empty((1, 0), dtype=np.float32), np.empty((1, 0), dtype=np.int64)
+        q = np.asarray(query_vec, dtype=np.float32)
+        if q.ndim == 1:
+            q = q.reshape(1, -1)
+        scores = np.dot(q, self._vectors.T)
+        top_k = min(k, self.ntotal)
+        distances_rows = []
+        indices_rows = []
+        for row in scores:
+            order = np.argsort(-row)[:top_k]
+            distances_rows.append(row[order].astype(np.float32))
+            indices_rows.append(order.astype(np.int64))
+        return np.vstack(distances_rows), np.vstack(indices_rows)
 
 
 class EmbeddingProvider:
@@ -104,10 +149,16 @@ class RAGService:
 
     def __init__(self, embedding_provider: Optional[EmbeddingProvider] = None):
         self.embedder = embedding_provider or EmbeddingProvider()
-        # In-memory document storage: doc_id -> (faiss_index, list[DocumentChunk])
-        self.document_stores: dict[str, tuple[faiss.IndexFlatIP, list[DocumentChunk]]] = {}
+        # In-memory document storage: doc_id -> (faiss_or_numpy_index, list[DocumentChunk])
+        self.document_stores: dict[str, tuple[Any, list[DocumentChunk]]] = {}
+        self.document_metadata: dict[str, dict[str, Any]] = {}
         # Ensure vector store directory exists
         settings.VECTOR_STORE_DIR.mkdir(parents=True, exist_ok=True)
+        if not _FAISS_AVAILABLE:
+            logger.warning(
+                f"Native FAISS could not load ({_FAISS_IMPORT_ERROR}); "
+                "using deterministic NumPy IndexFlatIP fallback."
+            )
 
     def _get_paths(self, document_id: str) -> tuple[Path, Path]:
         """Returns disk paths for index and metadata files."""
@@ -116,8 +167,46 @@ class RAGService:
         meta_path = settings.VECTOR_STORE_DIR / f"{safe_id}_meta.json"
         return index_path, meta_path
 
+    def _get_docinfo_path(self, document_id: str) -> Path:
+        """Returns disk path for analyzed document metadata (topics, competencies)."""
+        safe_id = re.sub(r"[^a-zA-Z0-9_-]", "_", document_id)
+        return settings.VECTOR_STORE_DIR / f"{safe_id}_docinfo.json"
+
+    def store_document_metadata(self, document_id: str, metadata: dict[str, Any]) -> None:
+        """Stores analyzed document topics and competency mappings in memory and on disk."""
+        self.document_metadata[document_id] = dict(metadata)
+        try:
+            info_path = self._get_docinfo_path(document_id)
+            with open(info_path, "w", encoding="utf-8") as f:
+                json.dump(metadata, f, indent=2)
+        except Exception as e:
+            logger.warning(f"Failed to persist docinfo for {document_id}: {e}")
+
+    def get_document_metadata(self, document_id: str) -> Optional[dict[str, Any]]:
+        """Retrieves analyzed document metadata if available."""
+        if document_id in self.document_metadata:
+            return self.document_metadata[document_id]
+        info_path = self._get_docinfo_path(document_id)
+        if info_path.exists():
+            try:
+                with open(info_path, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                self.document_metadata[document_id] = data
+                return data
+            except Exception as e:
+                logger.warning(f"Failed to read docinfo for {document_id}: {e}")
+        return None
+
+    def _create_index(self, vectors: np.ndarray) -> Any:
+        if _FAISS_AVAILABLE and faiss is not None:
+            index = faiss.IndexFlatIP(self.embedder.dimension)
+        else:
+            index = _NumpyIndexFlatIP(self.embedder.dimension)
+        index.add(vectors)
+        return index
+
     def index_chunks(self, document_id: str, chunks: list[DocumentChunk]) -> int:
-        """Indexes document chunks into a dedicated FAISS vector index and persists to disk."""
+        """Indexes document chunks into a dedicated FAISS/NumPy vector index and persists to disk."""
         if not chunks:
             return 0
 
@@ -125,8 +214,7 @@ class RAGService:
         vectors = self.embedder.embed_texts(texts)
 
         # Create cosine similarity index (IndexFlatIP on normalized vectors)
-        index = faiss.IndexFlatIP(self.embedder.dimension)
-        index.add(vectors)
+        index = self._create_index(vectors)
 
         # In-memory storage
         self.document_stores[document_id] = (index, chunks)
@@ -134,7 +222,11 @@ class RAGService:
         # Disk persistence
         try:
             index_path, meta_path = self._get_paths(document_id)
-            faiss.write_index(index, str(index_path))
+            if _FAISS_AVAILABLE and faiss is not None:
+                faiss.write_index(index, str(index_path))
+            else:
+                with open(index_path, "wb") as f:
+                    np.save(f, index._vectors, allow_pickle=False)
             with open(meta_path, "w", encoding="utf-8") as f:
                 json.dump([c.model_dump() for c in chunks], f, indent=2)
             log_stage("RAG_PERSISTENCE", "persisted", {"document_id": document_id, "path": str(index_path)})
@@ -156,13 +248,38 @@ class RAGService:
         index_path, meta_path = self._get_paths(document_id)
         if index_path.exists() and meta_path.exists():
             try:
-                index = faiss.read_index(str(index_path))
                 with open(meta_path, "r", encoding="utf-8") as f:
                     meta_raw = json.load(f)
                 chunks = [DocumentChunk(**item) for item in meta_raw]
-                self.document_stores[document_id] = (index, chunks)
-                log_stage("RAG_PERSISTENCE", "loaded_from_disk", {"document_id": document_id})
-                return True
+
+                index = None
+                if _FAISS_AVAILABLE and faiss is not None:
+                    try:
+                        index = faiss.read_index(str(index_path))
+                    except Exception:
+                        index = None
+                else:
+                    try:
+                        with open(index_path, "rb") as vf:
+                            magic = vf.read(6)
+                            vf.seek(0)
+                            if magic == b"\x93NUMPY":
+                                vecs = np.load(vf, allow_pickle=False)
+                                np_idx = _NumpyIndexFlatIP(self.embedder.dimension)
+                                np_idx.add(vecs)
+                                index = np_idx
+                    except Exception:
+                        index = None
+
+                if index is None and chunks:
+                    texts = [f"{c.text} {' '.join(c.topics)}" for c in chunks]
+                    vectors = self.embedder.embed_texts(texts)
+                    index = self._create_index(vectors)
+
+                if index is not None:
+                    self.document_stores[document_id] = (index, chunks)
+                    log_stage("RAG_PERSISTENCE", "loaded_from_disk", {"document_id": document_id})
+                    return True
             except Exception as e:
                 logger.error(f"Error loading persisted FAISS index for {document_id}: {e}")
         return False

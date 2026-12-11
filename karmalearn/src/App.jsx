@@ -130,10 +130,14 @@ export default function KarmaLearnApp() {
 
   const handleLogout = async () => {
     await authApi.logout();
+    localStorage.removeItem("karmalearn_quiz_id");
     setLoggedIn(false);
     setLearner(null);
     setCompetencies([]);
     setBaselineCompetencies([]);
+    setGapsData(null);
+    setDocumentData(null);
+    setQuizResult(null);
     setScreen("dashboard");
     setRole("learner");
   };
@@ -148,6 +152,9 @@ export default function KarmaLearnApp() {
         score: v,
       }));
       setCompetencies(list);
+      if (baselineCompetencies.length === 0) {
+        setBaselineCompetencies(list);
+      }
     } else {
       await loadLearnerCompetencies(updatedLearner.learnerId);
     }
@@ -164,6 +171,12 @@ export default function KarmaLearnApp() {
 
   const handleDocumentAnalyzed = (res) => {
     setDocumentData(res);
+    setQuizResult(null);
+  };
+
+  const handleUploadReset = () => {
+    setDocumentData(null);
+    setQuizResult(null);
   };
 
   const handleQuizFinish = (evalResult) => {
@@ -275,6 +288,7 @@ export default function KarmaLearnApp() {
             learnerId={learnerId}
             setScreen={setScreen}
             onDocumentAnalyzed={handleDocumentAnalyzed}
+            onUploadReset={handleUploadReset}
           />
         );
         break;
@@ -284,6 +298,7 @@ export default function KarmaLearnApp() {
           <QuizScreen
             learnerId={learnerId}
             documentData={documentData}
+            setScreen={setScreen}
             onFinish={handleQuizFinish}
           />
         );

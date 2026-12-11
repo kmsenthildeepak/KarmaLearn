@@ -1,5 +1,7 @@
 package com.karmalearn.client;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.karmalearn.dto.assessment.AssessmentEvaluateAiRequest;
 import com.karmalearn.dto.assessment.AssessmentEvaluateResponse;
 import com.karmalearn.dto.assessment.AssessmentGenerateAiRequest;
@@ -38,9 +40,27 @@ public class KarmaLearnAiClient {
     private static final Logger logger = LoggerFactory.getLogger(KarmaLearnAiClient.class);
 
     private final RestClient aiRestClient;
+    private final ObjectMapper errorMapper = new ObjectMapper();
 
     public KarmaLearnAiClient(RestClient aiRestClient) {
         this.aiRestClient = aiRestClient;
+    }
+
+    private String extractAiErrorMessage(HttpStatusCodeException ex) {
+        String body = ex.getResponseBodyAsString();
+        if (body != null && !body.isBlank()) {
+            try {
+                JsonNode node = errorMapper.readTree(body);
+                if (node.has("detail") && node.get("detail").isTextual()) {
+                    return node.get("detail").asText();
+                }
+                if (node.has("message") && node.get("message").isTextual()) {
+                    return node.get("message").asText();
+                }
+            } catch (Exception ignored) {
+            }
+        }
+        return "KarmaLearn AI service error: " + ex.getMessage();
     }
 
     public AssessmentResponse generateAssessment(AssessmentGenerateAiRequest request) {
@@ -59,7 +79,7 @@ public class KarmaLearnAiClient {
             throw new AiServiceException("KarmaLearn AI service unavailable", 503);
         } catch (HttpStatusCodeException ex) {
             logger.error("AI service HTTP error {}: {}", ex.getStatusCode(), ex.getResponseBodyAsString());
-            throw new AiServiceException("KarmaLearn AI service error: " + ex.getMessage(), ex.getStatusCode().value());
+            throw new AiServiceException(extractAiErrorMessage(ex), ex.getStatusCode().value());
         } catch (Exception ex) {
             logger.error("AI service unexpected error: {}", ex.getMessage());
             throw new AiServiceException("KarmaLearn AI service unavailable: " + ex.getMessage(), 503);
@@ -104,7 +124,7 @@ public class KarmaLearnAiClient {
             throw new AiServiceException("KarmaLearn AI service unavailable", 503);
         } catch (HttpStatusCodeException ex) {
             logger.error("AI service HTTP error {}: {}", ex.getStatusCode(), ex.getResponseBodyAsString());
-            throw new AiServiceException("KarmaLearn AI service error: " + ex.getMessage(), ex.getStatusCode().value());
+            throw new AiServiceException(extractAiErrorMessage(ex), ex.getStatusCode().value());
         } catch (Exception ex) {
             logger.error("AI service document upload failed: {}", ex.getMessage());
             throw new AiServiceException("KarmaLearn AI service unavailable: " + ex.getMessage(), 503);
@@ -151,7 +171,7 @@ public class KarmaLearnAiClient {
             throw new AiServiceException("KarmaLearn AI service unavailable", 503);
         } catch (HttpStatusCodeException ex) {
             logger.error("AI service HTTP error for {} status {}: {}", path, ex.getStatusCode(), ex.getResponseBodyAsString());
-            throw new AiServiceException("KarmaLearn AI service error: " + ex.getMessage(), ex.getStatusCode().value());
+            throw new AiServiceException(extractAiErrorMessage(ex), ex.getStatusCode().value());
         } catch (Exception ex) {
             logger.error("AI service unexpected error for {}: {}", path, ex.getMessage());
             throw new AiServiceException("KarmaLearn AI service unavailable: " + ex.getMessage(), 503);

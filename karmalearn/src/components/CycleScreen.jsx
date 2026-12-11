@@ -19,6 +19,7 @@ export default function CycleScreen({
   const runFullCycle = async () => {
     setRunning(true);
     setError(null);
+    setCycleData(null);
     try {
       const res = await cycleApi.runCycle({
         learnerId,
@@ -41,14 +42,16 @@ export default function CycleScreen({
 
   const stages = cycleData?.stage_records || [];
   const timings = cycleData?.timings || {};
-  const totalDuration = timings.total_duration_ms ?? 14.6;
+  const totalDuration = timings.total_duration_ms ?? cycleData?.orchestration_metadata?.total_duration_ms ?? 0;
+  const aiHttpDuration = timings.ai_service_http_ms ?? null;
+  const passedStages = stages.filter((s) => s.status === "completed").length;
 
   // Extract loop transformations dynamically from cycle data
   const updateInfo = cycleData?.competency_update || {};
-  const compName = updateInfo.competency || "Data Visualization";
-  const beforeScore = updateInfo.previous_score ?? 67;
-  const afterScore = updateInfo.new_score ?? 80;
-  const gain = updateInfo.learning_gain ?? (afterScore - beforeScore);
+  const compName = updateInfo.competency || cycleData?.quiz_result?.competency || "Evaluated Competency";
+  const beforeScore = updateInfo.previous_score ?? null;
+  const afterScore = updateInfo.new_score ?? null;
+  const gain = updateInfo.learning_gain ?? (beforeScore !== null && afterScore !== null ? afterScore - beforeScore : 0);
 
   const initialGaps = cycleData?.initial_competency_analysis?.gaps || [];
   const finalGaps = cycleData?.final_competency_analysis?.gaps || [];
@@ -56,14 +59,15 @@ export default function CycleScreen({
   const initialCompGap = initialGaps.find((g) => g.competency === compName);
   const finalCompGap = finalGaps.find((g) => g.competency === compName);
 
-  const beforeGap = initialCompGap ? Math.round(initialCompGap.gap) : 13;
-  const afterGap = finalCompGap ? Math.round(finalCompGap.gap) : 0;
-  const beforePriority = initialCompGap?.priority || "MEDIUM";
+  const beforeGap = initialCompGap ? Math.round(initialCompGap.gap) : null;
+  const afterGap = finalCompGap ? Math.round(finalCompGap.gap) : null;
+  const beforePriority = initialCompGap?.priority || "LOW";
   const afterPriority = finalCompGap?.priority || "LOW";
+  const isSurplusOnly = (beforeGap !== null && beforeGap <= 0) && (afterGap !== null && afterGap <= 0);
 
   // Reprioritized top competency in updated path
   const newTopGap = finalGaps.filter((g) => g.competency !== compName && g.gap > 0)[0];
-  const nextPromoted = newTopGap?.competency || "Python";
+  const nextPromoted = newTopGap?.competency || null;
 
   return (
     <div>
@@ -125,10 +129,14 @@ export default function CycleScreen({
           {/* Summary Banner */}
           <div style={{
             background: COLORS.paper, borderRadius: 10, padding: 18, marginBottom: 22,
-            borderLeft: `4px solid ${COLORS.teal}`,
+            borderLeft: `4px solid ${cycleData.cycle_status === "completed" ? COLORS.teal : COLORS.rose}`,
           }}>
-            <div style={{ fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700, color: COLORS.teal, marginBottom: 4, letterSpacing: 0.5 }}>
-              CYCLE COMPLETE · ID: {cycleData.cycle_id}
+            <div style={{
+              fontFamily: FONT_BODY, fontSize: 12, fontWeight: 700,
+              color: cycleData.cycle_status === "completed" ? COLORS.teal : COLORS.rose,
+              marginBottom: 4, letterSpacing: 0.5,
+            }}>
+              CYCLE {(cycleData.cycle_status || "UNKNOWN").toUpperCase()} · ID: {cycleData.cycle_id}
             </div>
             <div style={{ fontFamily: FONT_BODY, fontSize: 14, color: COLORS.ink, lineHeight: 1.5 }}>
               {cycleData.cycle_summary}
@@ -138,42 +146,45 @@ export default function CycleScreen({
           {/* Loop Transformation KPI Cards */}
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14, marginBottom: 24 }}>
             <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 10, padding: 16 }}>
-              <div style={{ fontSize: 12, color: COLORS.muted, marginBottom: 4 }}>Target Competency Gain</div>
+              <div style={{ fontSize: 12, color: COLORS.muted, marginBottom: 4 }}>Target Competency ({compName})</div>
               <div style={{ fontFamily: FONT_HEAD, fontSize: 20, color: COLORS.ink, fontWeight: 600 }}>
-                {beforeScore}% → {afterScore}%
+                {beforeScore !== null ? `${beforeScore}%` : "—"} → {afterScore !== null ? `${afterScore}%` : "—"}
               </div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: COLORS.teal, marginTop: 4 }}>
-                +{gain}% points gain
+              <div style={{ fontSize: 12, fontWeight: 700, color: gain >= 0 ? COLORS.teal : COLORS.rose, marginTop: 4 }}>
+                {gain >= 0 ? `+${gain}%` : `${gain}%`} points change
               </div>
             </div>
 
             <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 10, padding: 16 }}>
-              <div style={{ fontSize: 12, color: COLORS.muted, marginBottom: 4 }}>Gap Reduction</div>
+              <div style={{ fontSize: 12, color: COLORS.muted, marginBottom: 4 }}>
+                {isSurplusOnly ? "Gap / Baseline Status" : "Gap Reduction"}
+              </div>
               <div style={{ fontFamily: FONT_HEAD, fontSize: 20, color: COLORS.ink, fontWeight: 600 }}>
-                {beforeGap}% → {afterGap}%
+                {beforeGap !== null ? `${beforeGap}%` : "—"} → {afterGap !== null ? `${afterGap}%` : "—"}
               </div>
               <div style={{ fontSize: 12, fontWeight: 700, color: COLORS.teal, marginTop: 4 }}>
-                {beforePriority} → {afterPriority} Priority
+                {isSurplusOnly ? "Exceeds / Meets Baseline" : `${beforePriority} → ${afterPriority} Priority`}
               </div>
             </div>
 
             <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 10, padding: 16 }}>
               <div style={{ fontSize: 12, color: COLORS.muted, marginBottom: 4 }}>Next Promoted Priority</div>
               <div style={{ fontFamily: FONT_HEAD, fontSize: 20, color: COLORS.navy, fontWeight: 600 }}>
-                {nextPromoted}
+                {nextPromoted || "All Targets Met"}
               </div>
-              <div style={{ fontSize: 12, fontWeight: 700, color: COLORS.saffron, marginTop: 4 }}>
-                Promoted to #1 Gap
+              <div style={{ fontSize: 12, fontWeight: 700, color: nextPromoted ? COLORS.saffron : COLORS.teal, marginTop: 4 }}>
+                {nextPromoted ? "Next Remediation Target" : "Optional Enrichment Track"}
               </div>
             </div>
 
             <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 10, padding: 16 }}>
               <div style={{ fontSize: 12, color: COLORS.muted, marginBottom: 4 }}>Telemetry Duration</div>
               <div style={{ fontFamily: FONT_HEAD, fontSize: 20, color: COLORS.ink, fontWeight: 600 }}>
-                {totalDuration} ms
+                {Math.round(totalDuration * 100) / 100} ms
               </div>
-              <div style={{ fontSize: 12, color: COLORS.teal, fontWeight: 600, marginTop: 4 }}>
-                12 of 12 stages passed
+              <div style={{ fontSize: 12, color: passedStages === stages.length ? COLORS.teal : COLORS.rose, fontWeight: 600, marginTop: 4 }}>
+                {passedStages} of {stages.length} stages completed
+                {aiHttpDuration !== null ? ` · AI HTTP: ${Math.round(aiHttpDuration)} ms` : ""}
               </div>
             </div>
           </div>
@@ -205,10 +216,17 @@ export default function CycleScreen({
                     </span>
                   </div>
                   <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    {s.execution_type && (
+                      <span style={{ fontSize: 10, color: COLORS.muted, background: "#fff", padding: "2px 6px", borderRadius: 4, border: `1px solid ${COLORS.line}` }}>
+                        {s.execution_type}
+                      </span>
+                    )}
                     <span style={{ fontSize: 11, color: COLORS.muted }}>{s.duration_ms ?? 0} ms</span>
                     <span style={{
                       fontSize: 10.5, fontWeight: 700, padding: "2px 6px", borderRadius: 4,
-                      background: `${COLORS.teal}15`, color: COLORS.teal, textTransform: "uppercase",
+                      background: s.status === "completed" ? `${COLORS.teal}15` : `${COLORS.rose}15`,
+                      color: s.status === "completed" ? COLORS.teal : COLORS.rose,
+                      textTransform: "uppercase",
                     }}>
                       {s.status}
                     </span>

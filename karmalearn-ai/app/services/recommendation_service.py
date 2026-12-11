@@ -184,11 +184,62 @@ class RecommendationService:
             )
         )
 
+        recommendation_mode = "REMEDIATION"
+        recommendation_note = (
+            f"Selected {len(learning_paths)} gap-remediation learning track(s) totaling "
+            f"{round(total_hours, 1)} hours from curated prototype iGOT/TPAC records."
+        )
+
+        # When all evaluated gaps <= 0 (learner meets or exceeds benchmarks), provide an explicit enrichment track
+        # so learning_paths and total_recommended_hours never contradict all_ranked_resources.
+        if not learning_paths and ranked_items:
+            recommendation_mode = "ENRICHMENT"
+            enrichment_courses = [
+                RankedResource(
+                    id=item.id,
+                    source=item.source,
+                    title=item.title,
+                    competencies=item.competencies,
+                    modules=item.modules,
+                    duration_hours=item.duration_hours,
+                    level=item.level,
+                    recommendation_score=item.recommendation_score,
+                    matched_competency=item.matched_competency,
+                    priority=PriorityLevel.LOW,
+                    reason=(
+                        f"Optional enrichment resource for '{item.matched_competency}' "
+                        f"(all evaluated competencies meet or exceed role benchmarks). "
+                        f"Prototype catalog entry via {item.source}."
+                    ),
+                    score_breakdown=item.score_breakdown,
+                )
+                for item in ranked_items[:3]
+            ]
+            enrichment_hours = round(sum(c.duration_hours for c in enrichment_courses), 1)
+            enrichment_modules: list[str] = []
+            for c in enrichment_courses:
+                enrichment_modules.extend(c.modules)
+            total_hours = enrichment_hours
+            learning_paths.append(
+                CompetencyLearningPath(
+                    competency="Advanced Enrichment & Reinforcement",
+                    priority=PriorityLevel.LOW,
+                    estimated_learning_time_hours=enrichment_hours,
+                    modules_summary=enrichment_modules,
+                    resources=enrichment_courses,
+                )
+            )
+            recommendation_note = (
+                f"No positive competency deficiencies detected (0 remediation hours needed). "
+                f"Selected top {len(enrichment_courses)} optional enrichment course(s) totaling {enrichment_hours} hours."
+            )
 
         return LearningRecommendResponse(
             role=request.role,
             department=request.department,
-            disclaimer="PROTOTYPE CATALOG: Curation contains demonstration iGOT and TPAC records for SIH26101 validation.",
+            disclaimer="PROTOTYPE CATALOG: Curation contains demonstration iGOT and TPAC records for SIH26101 validation (API-ready adapter, not live iGOT sync).",
+            recommendation_mode=recommendation_mode,
+            recommendation_note=recommendation_note,
             total_recommended_hours=round(total_hours, 1),
             learning_paths=learning_paths,
             all_ranked_resources=ranked_items

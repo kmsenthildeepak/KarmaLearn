@@ -49,3 +49,26 @@ def test_completed_courses_are_penalized(recommender):
     res = recommender.recommend(req)
     completed_rec = next(r for r in res.all_ranked_resources if r.id == "IGOT-DV-001")
     assert completed_rec.score_breakdown["learning_history"] == 0.0
+
+
+def test_all_zero_or_negative_gaps_enrichment_consistency(recommender):
+    """When no positive deficiency exists, ENRICHMENT mode maintains consistent paths and hours."""
+    req = LearningRecommendRequest(
+        role="Statistical Officer",
+        department="Official Statistics",
+        gaps={
+            "Statistical Analysis": -10.0,
+            "Data Visualization": 0.0,
+            "Python": -5.0,
+            "Data Management": -15.0,
+            "Communication": -20.0,
+        },
+    )
+    res = recommender.recommend(req)
+    assert res.recommendation_mode == "ENRICHMENT"
+    assert res.recommendation_note is not None and len(res.recommendation_note) > 0
+    assert len(res.all_ranked_resources) > 0
+    assert len(res.learning_paths) == 1
+    assert res.total_recommended_hours > 0.0
+    path_hours = round(sum(p.estimated_learning_time_hours for p in res.learning_paths), 2)
+    assert res.total_recommended_hours == pytest.approx(path_hours, abs=0.05)

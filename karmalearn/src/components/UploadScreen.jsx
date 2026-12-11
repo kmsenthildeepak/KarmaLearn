@@ -8,7 +8,7 @@ import {
 
 const SUPPORTED_EXTENSIONS = [".pdf", ".pptx", ".ppt", ".docx", ".doc"];
 
-export default function UploadScreen({ learnerId = "LEARNER-ARUN-001", setScreen, onDocumentAnalyzed }) {
+export default function UploadScreen({ learnerId = "LEARNER-ARUN-001", setScreen, onDocumentAnalyzed, onUploadReset }) {
   const [file, setFile] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState(null);
@@ -43,6 +43,10 @@ export default function UploadScreen({ learnerId = "LEARNER-ARUN-001", setScreen
   const processUpload = async (fileToUpload) => {
     setAnalyzing(true);
     setError(null);
+    setAnalysisResult(null);
+    if (onUploadReset) {
+      onUploadReset();
+    }
     try {
       const res = await documentApi.analyzeDocument(fileToUpload, learnerId);
       setAnalysisResult(res);
@@ -60,6 +64,10 @@ export default function UploadScreen({ learnerId = "LEARNER-ARUN-001", setScreen
   const handleUseDemoDocument = async () => {
     setError(null);
     setAnalyzing(true);
+    setAnalysisResult(null);
+    if (onUploadReset) {
+      onUploadReset();
+    }
     try {
       const resp = await fetch("/Introduction_to_Data_Visualization.pdf");
       if (!resp.ok) {
@@ -188,19 +196,19 @@ export default function UploadScreen({ learnerId = "LEARNER-ARUN-001", setScreen
             <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8, padding: "12px 16px" }}>
               <div style={{ fontSize: 11.5, color: COLORS.muted }}>Pages / Slides</div>
               <div style={{ fontFamily: FONT_HEAD, fontSize: 20, fontWeight: 600, color: COLORS.ink, marginTop: 2 }}>
-                {analysisResult.page_or_slide_count || 5}
+                {analysisResult.page_or_slide_count ?? "—"}
               </div>
             </div>
             <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8, padding: "12px 16px" }}>
               <div style={{ fontSize: 11.5, color: COLORS.muted }}>FAISS Chunks</div>
               <div style={{ fontFamily: FONT_HEAD, fontSize: 20, fontWeight: 600, color: COLORS.ink, marginTop: 2 }}>
-                {analysisResult.total_chunks || 7}
+                {analysisResult.total_chunks ?? "—"}
               </div>
             </div>
             <div style={{ background: "#fff", border: `1px solid ${COLORS.line}`, borderRadius: 8, padding: "12px 16px" }}>
               <div style={{ fontSize: 11.5, color: COLORS.muted }}>Mapped Competency</div>
-              <div style={{ fontFamily: FONT_HEAD, fontSize: 16, fontWeight: 600, color: COLORS.teal, marginTop: 4 }}>
-                {mappings[0]?.competency || "Data Visualization"}
+              <div style={{ fontFamily: FONT_HEAD, fontSize: 16, fontWeight: 600, color: mappings[0]?.competency ? COLORS.teal : COLORS.rose, marginTop: 4 }}>
+                {mappings[0]?.competency || "Unmapped (No matching domain)"}
               </div>
             </div>
           </div>
@@ -225,11 +233,19 @@ export default function UploadScreen({ learnerId = "LEARNER-ARUN-001", setScreen
             </div>
           </div>
 
+          {(!mappings.length || !topics.length) && (
+            <ErrorAlert message="Document analysis did not map a recognized competency or topic. Quiz generation requires an analyzed competency mapping." />
+          )}
+
           <div style={{ display: "flex", gap: 12 }}>
-            <PrimaryButton icon={Sparkles} onClick={() => setScreen("quiz")}>
+            <PrimaryButton
+              icon={Sparkles}
+              onClick={() => setScreen("quiz")}
+              disabled={!mappings[0]?.competency || !topics[0]}
+            >
               Generate Grounded Quiz
             </PrimaryButton>
-            <GhostButton onClick={() => { setFile(null); setAnalysisResult(null); }}>
+            <GhostButton onClick={() => { setFile(null); setAnalysisResult(null); setError(null); if (onUploadReset) onUploadReset(); }}>
               Upload Another Document
             </GhostButton>
           </div>

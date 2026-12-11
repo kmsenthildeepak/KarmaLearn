@@ -28,7 +28,7 @@ def load_framework_competency_names() -> set[str]:
         "Industrial Statistics", "SDG Indicators", "Metadata Standards",
         "Data Quality Frameworks", "Python", "Data Visualization", "Data Management",
         "R", "SQL", "Stata", "SPSS", "SAS", "GIS", "AI/ML", "Cloud Computing",
-        "APIs", "Open Data", "Digital Governance", "Cybersecurity", "Data Privacy",
+        "APIs", "Open Data", "Computer Networks", "Digital Governance", "Cybersecurity", "Data Privacy",
         "Digital Signatures", "Government Cloud", "Digital Public Infrastructure",
         "Communication", "Leadership", "Project Management", "Ethics",
         "Decision Making", "Change Management"
@@ -317,25 +317,58 @@ def verify_source_grounding(
         if any(clean_quote.endswith(d) for d in dangling_endings):
             issues.append("Source quote appears truncated or incomplete.")
 
-        # Strict answer-to-source grounding: verify key tokens from correct answer appear in source_quote
+        # Strict answer-to-source grounding: verify key tokens from correct answer are supported by source_quote
         stopwords = {
             "the", "a", "an", "in", "on", "of", "and", "or", "is", "to", "for", "with",
             "best", "used", "which", "what", "that", "this", "from", "are", "were", "following",
             "when", "where", "how", "why", "can", "could", "will", "would", "should", "does",
             "such", "as", "it", "its", "into", "onto", "across", "within", "without"
         }
+        framing_words = {
+            "allows", "allow", "using", "use", "including", "include", "provides", "provide",
+            "prevent", "prevents", "displaying", "display", "plotting", "plot", "comparing",
+            "compare", "grouping", "group", "showing", "show", "representing", "represent",
+            "conveying", "convey", "always", "executed", "execute", "occurs", "occur",
+            "takes", "take", "splits", "split", "terminates", "terminate", "making", "make",
+            "drawing", "draw", "performing", "perform", "based", "only", "more", "less",
+            "than", "each", "both", "rather", "instead", "most", "least", "very", "well",
+            "between", "among", "during", "before", "after", "must", "may", "might"
+        }
         correct_opt_text = mcq.options[mcq.correct_option] if (0 <= mcq.correct_option < len(mcq.options)) else ""
         ans_tokens = [
             w for w in re.findall(r"\b\w{3,}\b", correct_opt_text.lower())
             if w not in stopwords
         ]
+        quote_token_set = set(re.findall(r"\b\w{3,}\b", clean_quote))
+
+        def _is_tok_in_quote(tok: str) -> bool:
+            if tok in clean_quote or tok in quote_token_set:
+                return True
+            if len(tok) >= 4:
+                prefix = tok[:4]
+                if any(qt.startswith(prefix) for qt in quote_token_set if len(qt) >= 4):
+                    return True
+            return False
+
         if ans_tokens:
-            matched_in_quote = sum(1 for w in ans_tokens if w in clean_quote)
+            matched_in_quote = sum(1 for w in ans_tokens if _is_tok_in_quote(w))
             ans_quote_ratio = matched_in_quote / len(ans_tokens)
-            if ans_quote_ratio < 0.40:
+            if ans_quote_ratio < 0.45:
                 issues.append(
-                    f"Correct answer is not directly supported by cited source quote (quote token overlap {ans_quote_ratio:.0%} < 40%)."
+                    f"Correct answer is not directly supported by cited source quote (quote token overlap {ans_quote_ratio:.0%} < 45%)."
                 )
+            factual_tokens = [w for w in ans_tokens if w not in framing_words]
+            if factual_tokens:
+                unsupported = [w for w in factual_tokens if not _is_tok_in_quote(w)]
+                factual_ratio = 1.0 - (len(unsupported) / len(factual_tokens))
+                if factual_ratio < 0.65:
+                    issues.append(
+                        f"Correct answer is not directly supported by cited source quote (factual support {factual_ratio:.0%} < 65%; unsupported: {unsupported[:4]})."
+                    )
+                elif len(factual_tokens) >= 4 and len(unsupported) >= 2 and (len(unsupported) / len(factual_tokens)) >= 0.18:
+                    issues.append(
+                        f"Correct answer contains unsupported factual additions not present in source quote: {unsupported[:4]}."
+                    )
 
     # 2. Key terms from Question + Correct Answer
     stopwords = {
@@ -472,7 +505,8 @@ def validate_quiz_mcq(
     existing_ids: Optional[set[str]] = None,
     available_chunk_ids: Optional[set[str]] = None,
     chunk_text_map: Optional[dict[str, str]] = None,
-    allowed_competencies: Optional[set[str]] = None
+    allowed_competencies: Optional[set[str]] = None,
+    chunk_page_map: Optional[dict[str, int]] = None
 ) -> ValidationResult:
     """Validates a grounded document MCQ against all structural, pedagogical, and grounding constraints."""
     errors: list[str] = []
@@ -568,13 +602,22 @@ def validate_quiz_mcq(
     if not mcq.explanation or len(mcq.explanation.strip()) < 5:
         errors.append("Explanation is missing or too short (<5 chars).")
 
-    # 9. Source chunk IDs exist
+    # 9. Source chunk IDs exist & match page/slide provenance
     if not mcq.source_chunk_ids:
         errors.append("MCQ lacks source_chunk_ids provenance metadata.")
     elif available_chunk_ids is not None:
         for cid in mcq.source_chunk_ids:
             if cid not in available_chunk_ids:
                 errors.append(f"Source chunk ID '{cid}' does not exist in indexed document.")
+
+    if not isinstance(mcq.page_or_slide, int) or mcq.page_or_slide < 1:
+        errors.append("MCQ page_or_slide must be a positive 1-based page or slide number.")
+    elif chunk_page_map and mcq.source_chunk_ids:
+        cited_pages = {chunk_page_map[cid] for cid in mcq.source_chunk_ids if cid in chunk_page_map}
+        if cited_pages and mcq.page_or_slide not in cited_pages:
+            errors.append(
+                f"MCQ page_or_slide ({mcq.page_or_slide}) does not match cited source chunk page(s) {sorted(cited_pages)}."
+            )
 
     # 10. Source-Grounding Validation
     if chunk_text_map and mcq.source_chunk_ids:

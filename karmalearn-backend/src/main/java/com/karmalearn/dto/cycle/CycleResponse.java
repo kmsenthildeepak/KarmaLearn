@@ -28,6 +28,12 @@ public class CycleResponse {
     @JsonProperty("learner_profile")
     private LearnerProfileDto learnerProfile;
 
+    @JsonProperty("baseline_competencies")
+    private Map<String, Double> baselineCompetencies;
+
+    @JsonProperty("assessed_competencies")
+    private Map<String, Double> assessedCompetencies;
+
     private AssessmentResponse assessment;
 
     @JsonProperty("assessment_result")
@@ -78,6 +84,9 @@ public class CycleResponse {
     private List<StageRecordDto> stageRecords;
 
     private Map<String, Double> timings;
+
+    @JsonProperty("orchestration_metadata")
+    private Map<String, Object> orchestrationMetadata;
 
     @JsonProperty("failed_stage")
     private String failedStage;
